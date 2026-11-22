@@ -127,7 +127,7 @@ static int shell_run_external(int argc, char **argv) {
     path[p] = 0;
 
     struct vfs_stat st;
-    if (vfs_stat(path, &st) != 0) return -2;
+    if (vfs_stat(path, &st, current_cred()) != 0) return -2;
 
     static char path_copy[256];
     for (int i = 0; i <= p; i++) path_copy[i] = path[i];

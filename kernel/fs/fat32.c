@@ -411,7 +411,7 @@ static int fat32_readdir(struct inode *dir, uint64_t index,
     if (!d || !d->is_dir) return -1;
 
     if (fat32_build_dir_cache(dir) != 0) return -1;
-    if (index >= d->cache_count) return -1;
+    if (index >= d->cache_count) return 0;
 
     struct cached_dir_entry *ce = &d->cache[index];
     int k = 0;

@@ -21,6 +21,7 @@ struct user {
 };
 
 void user_init_subsystem(void);
+void user_init_filesystem(void);
 struct user *user_lookup(const char *name);
 struct user *user_lookup_uid(uid_t uid);
 int user_authenticate(const char *name, const char *password);

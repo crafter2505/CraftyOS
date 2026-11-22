@@ -1,12 +1,13 @@
 #include "tests.h"
 #include "vfs.h"
 #include "kprintf.h"
+#include "cred.h"
 
 void test_fat32(void) {
     kprintf("\n=== FAT32 test ===\n");
 
     /* Test 1: /mnt exists (root inode is a directory) */
-    struct inode *mnt = vfs_lookup("/mnt");
+    struct inode *mnt = vfs_lookup("/mnt", current_cred());
     if (mnt && (mnt->mode & S_IFDIR)) {
         kprintf("  [1] PASS: /mnt is a directory\n");
     } else {
@@ -18,7 +19,7 @@ void test_fat32(void) {
     kprintf("  [2] /mnt contains:\n");
     char name[64];
     int idx = 0;
-    while (vfs_readdir(mnt, idx, name, sizeof(name)) > 0) {
+    while (vfs_readdir(mnt, idx, name, sizeof(name), current_cred()) > 0) {
         kprintf("       %s\n", name);
         idx++;
     }
@@ -29,7 +30,7 @@ void test_fat32(void) {
     }
 
     /* Test 3: open /mnt/EFI/BOOT/kernel.elf */
-    struct file *f = vfs_open("/mnt/EFI/BOOT/kernel.elf", O_RDONLY);
+    struct file *f = vfs_open("/mnt/EFI/BOOT/kernel.elf", O_RDONLY, current_cred());
     if (!f) {
         kprintf("  [3] FAIL: cannot open kernel.elf\n");
         return;
@@ -59,7 +60,7 @@ void test_fat32(void) {
     }
 
     /* Test 5: read more (make sure cluster chain works) */
-    f = vfs_open("/mnt/EFI/BOOT/kernel.elf", O_RDONLY);
+    f = vfs_open("/mnt/EFI/BOOT/kernel.elf", O_RDONLY, current_cred());
     if (f) {
         uint8_t buf[2048];
         n = vfs_read(f, buf, sizeof(buf));
@@ -72,7 +73,7 @@ void test_fat32(void) {
     }
 
     /* Test 6: long filename lookup */
-    struct file *lf = vfs_open("/mnt/longfilename.txt", O_RDONLY);
+    struct file *lf = vfs_open("/mnt/longfilename.txt", O_RDONLY, current_cred());
     if (lf) {
         char buf[64];
         int n = vfs_read(lf, buf, sizeof(buf) - 1);
@@ -90,7 +91,7 @@ void test_fat32(void) {
     /* Test 7: readdir shows long names */
     kprintf("  [7] /mnt contents (recheck for longname):\n");
     idx = 0;
-    while (vfs_readdir(mnt, idx, name, sizeof(name)) > 0) {
+    while (vfs_readdir(mnt, idx, name, sizeof(name), current_cred()) > 0) {
         kprintf("       %s\n", name);
         idx++;
     }
@@ -98,7 +99,7 @@ void test_fat32(void) {
 
     /* Test 8: stat */
     struct vfs_stat st;
-    if (vfs_stat("/mnt/efi/boot/kernel.elf", &st) == 0) {
+    if (vfs_stat("/mnt/efi/boot/kernel.elf", &st, current_cred()) == 0) {
         kprintf("  [8] PASS: stat size=%d mode=0x%x\n", st.size, (uint64_t)st.mode);
     } else {
         kprintf("  [8] FAIL: stat\n");

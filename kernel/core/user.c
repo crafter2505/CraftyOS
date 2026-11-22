@@ -3,6 +3,8 @@
 #include "kmalloc.h"
 #include "kprintf.h"
 #include "vfs.h"
+#include "ramfs.h"
+#include "cred.h"
 
 static struct user *user_list = 0;
 static struct user *current_user = 0;
@@ -47,6 +49,47 @@ void user_init_subsystem(void) {
     current_user = 0;
 
     kprintf("  USER: initialized (%s)\n", user_list ? user_list->name : "none");
+}
+
+void user_init_filesystem(void) {
+    struct cred *cred = current_cred();
+    struct inode *root = vfs_lookup("/", cred);
+    if (!root) {
+        kprintf("  USER: filesystem setup failed: / not found\n");
+        return;
+    }
+
+    int failed = 0;
+    if (ramfs_mkdir(root, "root", 0700, 0, 0) != 0) {
+        kprintf("  USER: failed to create /root\n");
+        failed = 1;
+    }
+
+    struct inode *home = vfs_lookup("/home", cred);
+    if (!home) {
+        kprintf("  USER: filesystem setup failed: /home not found\n");
+        vfs_free_inode(root);
+        return;
+    }
+
+    for (struct user *u = user_list; u; u = u->next) {
+        if (u->uid == 0) continue;
+
+        const char *base = u->home;
+        for (const char *p = u->home; *p; p++) {
+            if (*p == '/') base = p + 1;
+        }
+        if (!base[0] ||
+            ramfs_mkdir(home, base, 0700, u->uid, u->gid) != 0) {
+            kprintf("  USER: failed to create home for '%s'\n", u->name);
+            failed = 1;
+        }
+    }
+
+    vfs_free_inode(home);
+    vfs_free_inode(root);
+    if (failed) kprintf("  USER: filesystem initialization incomplete\n");
+    else kprintf("  USER: home directories initialized\n");
 }
 
 struct user *user_lookup(const char *name) {

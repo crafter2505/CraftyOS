@@ -209,7 +209,7 @@ static int64_t sys_open(uint64_t path_user, uint32_t flags) {
     struct process *p = process_current();
     if (!p) return -1;
 
-    struct file *f = vfs_open(path, flags);
+    struct file *f = vfs_open(path, flags, current_cred());
     if (!f) {
         kprintf("  [sys_open] '%s' not found\n", path);
         return -1;
@@ -273,19 +273,20 @@ static int64_t sys_readdir(uint64_t path_user, int64_t index,
     char path[PATH_MAX];
     if (copy_user_string(path_user, path, sizeof(path)) < 0) return -1;
 
-    struct inode *dir = vfs_lookup(path);
+    struct inode *dir = vfs_lookup(path, current_cred());
     if (!dir) return -1;
-    if (!dir->i_op || !dir->i_op->readdir) return -1;
 
     char name[256];
-    int rc = dir->i_op->readdir(dir, (uint64_t)index, name, sizeof(name));
-    if (rc < 0) return -1;
+    int rc = vfs_readdir(dir, (uint64_t)index, name, sizeof(name),
+                         current_cred());
+    vfs_free_inode(dir);
+    if (rc <= 0) return rc;
 
     for (uint64_t i = 0; i < name_len; i++) {
         if (copy_to_user(name_user + i, &name[i], 1) < 0) return -1;
         if (name[i] == 0) break;
     }
-    return 0;
+    return 1;
 }
 
 void syscall_handler(uint64_t sysno, struct syscall_regs *regs) {

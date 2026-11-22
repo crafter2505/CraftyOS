@@ -29,5 +29,9 @@ int cmd_authtest    (int argc, char **argv);
 int cmd_whoami      (int argc, char **argv);
 int cmd_id          (int argc, char **argv);
 int cmd_setuid_test (int argc, char **argv);
+int cmd_asuser      (int argc, char **argv);
+
+
+
 
 #endif

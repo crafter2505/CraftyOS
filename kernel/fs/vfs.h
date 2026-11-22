@@ -2,6 +2,7 @@
 #define VFS_H
 
 #include "types.h"
+#include "cred.h"
 
 #define S_IFMT   0170000
 #define S_IFREG  0100000
@@ -57,6 +58,7 @@ struct inode_operations {
                    char *out_name, uint64_t name_len);
     int (*create)(struct inode *dir, const char *name, uint32_t mode);
     int (*unlink)(struct inode *dir, const char *name);
+    void (*release)(struct inode *inode);
 };
 
 
@@ -107,18 +109,19 @@ struct vfs_stat {
     uint64_t ctime;
 };
 
-int vfs_stat(const char *path, struct vfs_stat *out);
+
+int vfs_stat(const char *path, struct vfs_stat *out, struct cred *cred);
 int vfs_fstat(struct file *f, struct vfs_stat *out);
 void vfs_init(void);
 int vfs_mount(const char *path, struct inode *root);
 void vfs_mount_set_free_hook(const char *path, void (*hook)(void *));
-struct inode *vfs_lookup(const char *path);
-struct file *vfs_open(const char *path, uint32_t flags);
+struct inode *vfs_lookup(const char *path, struct cred *cred);
+struct file *vfs_open(const char *path, uint32_t flags, struct cred *cred);
 int vfs_read(struct file *f, void *buf, uint64_t count);
 int vfs_write(struct file *f, const void *buf, uint64_t count);
 int vfs_close(struct file *f);
 uint64_t vfs_seek(struct file *f, uint64_t offset, int whence);
-int vfs_readdir(struct inode *dir, uint64_t index,  char *out_name, uint64_t name_len);
+int vfs_readdir(struct inode *dir, uint64_t index,  char *out_name, uint64_t name_len, struct cred *cred);
 struct inode *vfs_alloc_inode(void);
 void vfs_free_inode(struct inode *i);
 

@@ -27,6 +27,7 @@
 #include "sched.h"
 #include "syscall.h"
 #include "percpu.h"
+#include "user.h"
 
 #include "shell.h"
 
@@ -129,10 +130,12 @@ void _start(struct boot_info *boot_info) {
     line_init();
     print_ok("Line editor ready");
 
-    extern int ramfs_init(void);
     vfs_init();
     if (ramfs_init() == 0) {
         print_ok("VFS initialized, ramfs mounted at /");
+        user_init_filesystem();
+    } else {
+        kprintf("  [ERROR] RAMFS initialization failed\n");
     }
 
     if (ahci_controller_exists()) {

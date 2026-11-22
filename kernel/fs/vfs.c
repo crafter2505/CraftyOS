@@ -6,6 +6,10 @@ static struct vfs_mount *root_mount = 0;
 
 static struct vfs_mount *mounts = 0;
 
+static int vfs_is_mount_root(struct inode *inode) {
+    return inode && inode->mount && inode->mount->root == inode;
+}
+
 void vfs_init(void) {
     root_mount = 0;
     mounts = 0;
@@ -59,8 +63,9 @@ void vfs_mount_set_free_hook(const char *path, void (*hook)(void *)) {
     }
 }
 
-struct inode *vfs_lookup(const char *path) {
+struct inode *vfs_lookup(const char *path, struct cred *cred) {
     if (!path || !root_mount) return 0;
+    if (!cred) return 0;
 
     struct inode *cur = root_mount->root;
     const char *rest = path;
@@ -90,33 +95,75 @@ struct inode *vfs_lookup(const char *path) {
     if (*rest == '/') rest++;
 
     char name[256];
+
     while (*rest) {
-        int i = 0;
-        while (*rest && *rest != '/' && i < 255) {
-            name[i++] = *rest++;
+        int n = 0;
+        while (*rest && *rest != '/') {
+            if (n < (int)sizeof(name) - 1) name[n++] = *rest;
+            rest++;
         }
-        name[i] = 0;
+        name[n] = 0;
         while (*rest == '/') rest++;
 
         if (name[0] == 0) break;
 
-        if (!cur->i_op || !cur->i_op->lookup) return 0;
-        cur = cur->i_op->lookup(cur, name);
-        if (!cur) return 0;
+        if (cred_check(cred, cur, CRED_X) != 0) {
+            vfs_free_inode(cur);
+            return 0;
+        }
+        if (!cur->i_op || !cur->i_op->lookup) {
+            vfs_free_inode(cur);
+            return 0;
+        }
+
+        struct inode *next = cur->i_op->lookup(cur, name);
+        if (!next) {
+            vfs_free_inode(cur);
+            return 0;
+        }
+        next->mount = cur->mount;
+        if (next != cur) vfs_free_inode(cur);
+        cur = next;
     }
 
     return cur;
 }
 
-struct file *vfs_open(const char *path, uint32_t flags) {
-    struct inode *i = vfs_lookup(path);
+struct file *vfs_open(const char *path, uint32_t flags, struct cred *cred) {
+    if (!cred) return 0;
+    struct inode *i = vfs_lookup(path, cred);
     if (!i) return 0;
 
-    if ((flags & O_DIRECTORY) && !(i->mode & S_IFDIR)) return 0;
-    if (!(flags & O_DIRECTORY) && (i->mode & S_IFDIR)) return 0;
+    uint32_t want;
+    switch (flags & 3) {
+    case O_RDONLY: want = CRED_R; break;
+    case O_WRONLY: want = CRED_W; break;
+    case O_RDWR:   want = CRED_R | CRED_W; break;
+    default:
+        vfs_free_inode(i);
+        return 0;
+    }
+
+    if (flags & O_TRUNC) want |= CRED_W;
+    if (cred_check(cred, i, want) != 0) {
+        vfs_free_inode(i);
+        return 0;
+    }
+
+    if ((flags & O_DIRECTORY) && !(i->mode & S_IFDIR)) {
+        vfs_free_inode(i);
+        return 0;
+    }
+    if (!(flags & O_DIRECTORY) && (i->mode & S_IFDIR)) {
+        vfs_free_inode(i);
+        return 0;
+    }
 
     struct file *f = (struct file *)kmalloc(sizeof(struct file));
-    if (!f) return 0;
+    if (!f) {
+        vfs_free_inode(i);
+        return 0;
+    }
 
     f->inode = i;
     f->pos = 0;
@@ -149,6 +196,7 @@ int vfs_close(struct file *f) {
             f->inode->f_op->close(f);
         }
         if (f->inode->refcount > 0) f->inode->refcount--;
+        if (f->inode->refcount == 0) vfs_free_inode(f->inode);
     }
     kfree(f);
     return 0;
@@ -172,17 +220,18 @@ uint64_t vfs_seek(struct file *f, uint64_t offset, int whence) {
     return new_pos;
 }
 
-int vfs_readdir(struct inode *dir, uint64_t index,
-                char *out_name, uint64_t name_len) {
-    if (!dir || !out_name || name_len == 0) return -1;
+int vfs_readdir(struct inode *dir, uint64_t index, char *out_name, uint64_t name_len, struct cred *cred) {
+    if (!dir || !out_name || name_len == 0 || !cred) return -1;
     if (!(dir->mode & S_IFDIR)) return -1;
     if (!dir->i_op || !dir->i_op->readdir) return -1;
+
+    if (cred_check(cred, dir, CRED_R) != 0) return -1;
     return dir->i_op->readdir(dir, index, out_name, name_len);
 }
 
-int vfs_stat(const char *path, struct vfs_stat *out) {
-    if (!path || !out) return -1;
-    struct inode *i = vfs_lookup(path);
+int vfs_stat(const char *path, struct vfs_stat *out, struct cred *cred) {
+    if (!path || !out || !cred) return -1;
+    struct inode *i = vfs_lookup(path, cred);
     if (!i) return -1;
     out->size  = i->size;
     out->mode  = i->mode;
@@ -191,6 +240,7 @@ int vfs_stat(const char *path, struct vfs_stat *out) {
     out->mtime = i->mtime;
     out->atime = i->atime;
     out->ctime = i->ctime;
+    vfs_free_inode(i);
     return 0;
 }
 
@@ -217,6 +267,8 @@ struct inode *vfs_alloc_inode(void) {
 
 void vfs_free_inode(struct inode *i) {
     if (!i) return;
+    if (vfs_is_mount_root(i)) return;
+    if (i->i_op && i->i_op->release) i->i_op->release(i);
     if (i->fs_data && i->mount && i->mount->free_inode_data) {
         i->mount->free_inode_data(i->fs_data);
         i->fs_data = 0;

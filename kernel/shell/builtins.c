@@ -13,6 +13,7 @@
 #include "io.h"
 #include "userspace.h"
 #include "user.h"
+#include "cred.h"
 
 const struct shell_cmd builtins_table[] = {
     { "help",  cmd_help,  "list available commands" },
@@ -38,7 +39,8 @@ const struct shell_cmd builtins_table[] = {
     { "authtest",  cmd_authtest,  "test user authentication" },
     { "whoami",      cmd_whoami,      "print current user" },
     { "id",          cmd_id,          "print uid and gid" },
-    { "setuid_test", cmd_setuid_test, "test setuid (debug)" },    
+    { "setuid_test", cmd_setuid_test, "test setuid (debug)" },
+    { "asuser", cmd_asuser, "run a command with a different uid (debug)" },
     { 0, 0, 0 }
 };
 
@@ -88,7 +90,7 @@ int cmd_cd(int argc, char **argv) {
     }
 
     struct vfs_stat st;
-    if (vfs_stat(resolved, &st) != 0) {
+    if (vfs_stat(resolved, &st, current_cred()) != 0) {
         kprintf("cd: %s: no such directory\n", target);
         return 1;
     }
@@ -110,29 +112,37 @@ int cmd_ls(int argc, char **argv) {
         return 1;
     }
 
-    struct inode *dir = vfs_lookup(resolved);
+    struct inode *dir = vfs_lookup(resolved, current_cred());
     if (!dir) {
         kprintf("ls: %s: no such file or directory\n", target);
         return 1;
     }
 
     struct vfs_stat st;
-    if (vfs_stat(resolved, &st) == 0 && (st.mode & 0xF000) != 0x4000) {
+    if (vfs_stat(resolved, &st, current_cred()) == 0 && (st.mode & 0xF000) != 0x4000) {
         const char *base = resolved;
         for (const char *p = resolved; *p; p++) {
             if (*p == '/') base = p + 1;
         }
         kprintf("%s\n", base);
+        vfs_free_inode(dir);
         return 0;
+    }
+
+    if (cred_check(current_cred(), dir, CRED_R) != 0) {
+        kprintf("ls: %s: no such file or directory\n", target);
+        vfs_free_inode(dir);
+        return 1;
     }
 
     char namebuf[256];
     for (uint64_t i = 0; ; i++) {
-        int r = vfs_readdir(dir, i, namebuf, sizeof(namebuf));
+        int r = vfs_readdir(dir, i, namebuf, sizeof(namebuf), current_cred());
         if (r < 0) break;
         if (r == 0) break;
         kprintf("%s\n", namebuf);
     }
+    vfs_free_inode(dir);
     return 0;
 }
 
@@ -149,12 +159,12 @@ int cmd_cat(int argc, char **argv) {
     }
 
     struct vfs_stat st;
-    if (vfs_stat(resolved, &st) == 0 && (st.mode & 0xF000) == 0x4000) {
+    if (vfs_stat(resolved, &st, current_cred()) == 0 && (st.mode & 0xF000) == 0x4000) {
         kprintf("cat: %s: is a directory\n", argv[1]);
         return 1;
     }
 
-    struct file *f = vfs_open(resolved, 0);
+    struct file *f = vfs_open(resolved, 0, current_cred());
     if (!f) {
         kprintf("cat: %s: no such file\n", argv[1]);
         return 1;
@@ -163,6 +173,7 @@ int cmd_cat(int argc, char **argv) {
     char buf[256];
     for (;;) {
         int n = vfs_read(f, buf, sizeof(buf));
+
         if (n < 0) {
             kprintf("cat: read error\n");
             vfs_close(f);
@@ -170,7 +181,7 @@ int cmd_cat(int argc, char **argv) {
         }
         if (n == 0) break;
         for (int i = 0; i < n; i++) {
-            terminal_putchar(buf[i]);
+            kprintf("%c", buf[i]);
         }
     }
 
@@ -485,4 +496,53 @@ int cmd_setuid_test(int argc, char **argv) {
     kprintf("setuid: ruid=%d euid=%d suid=%d\n",
             (uint64_t)c->ruid, (uint64_t)c->euid, (uint64_t)c->suid);
     return 0;
+}
+
+int cmd_asuser(int argc, char **argv) {
+    if (argc < 3) {
+        kprintf("usage: asuser <uid> <cmd> [args...]\n");
+        return 1;
+    }
+
+    uid_t new_uid = 0;
+    const char *s = argv[1];
+    while(*s >= '0' && *s <= '9') {
+        new_uid = new_uid * 10 + (uid_t)(*s - '0');
+        s++;
+    }
+    if (*s != 0){ 
+        kprintf("asuser: invalid uid '%s'\n", argv[1]);
+        return 1;
+    }
+
+     struct cred *c = current_cred();
+    uid_t save_ruid = c->ruid;
+    uid_t save_euid = c->euid;
+    uid_t save_suid = c->suid;
+    gid_t save_rgid = c->rgid;
+    gid_t save_egid = c->egid;
+    gid_t save_sgid = c->sgid;
+
+    c->ruid = new_uid;
+    c->euid = new_uid;
+    c->suid = new_uid;
+    c->rgid = new_uid;
+    c->egid = new_uid;
+    c->sgid = new_uid;
+
+    int rc = shell_dispatch(argc - 2, argv + 2);
+
+    c->ruid = save_ruid;
+    c->euid = save_euid;
+    c->suid = save_suid;
+    c->rgid = save_rgid;
+    c->egid = save_egid;
+    c->sgid = save_sgid;
+
+    if (rc == -2) {
+        kprintf("asuser: %s: command not found\n", argv[2]);
+        return 1;
+    }
+
+    return rc;
 }
