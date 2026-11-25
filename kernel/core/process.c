@@ -417,7 +417,7 @@ static int copy_to_user_stack(uint64_t user_vaddr, const void *src, uint64_t len
 void process_exec(const char *path, const char *const argv[]) {
     if (!path) process_exit(127);
 
-    struct file *f = vfs_open(path, 0, current_cred());
+    struct file *f = vfs_open(path, 0, 0, current_cred());
     if (!f) {
         kprintf("  EXEC: '%s' not found\n", path);
         process_exit(127);

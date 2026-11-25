@@ -28,7 +28,7 @@ void test_vfs(void) {
     vfs_free_inode(ver);
 
     /* Test 3: open and read /etc/version */
-    struct file *f = vfs_open("/etc/version", O_RDONLY, current_cred());
+    struct file *f = vfs_open("/etc/version", O_RDONLY, 0, current_cred());
     if (!f) {
         kprintf("  [3] FAIL: open failed\n");
         return;
@@ -63,7 +63,7 @@ void test_vfs(void) {
     }
     vfs_free_inode(iham_home);
 
-    f = vfs_open("/home/Iham/dynamic.txt", O_RDWR, current_cred());
+    f = vfs_open("/home/Iham/dynamic.txt", O_RDWR, 0, current_cred());
     static const char dynamic_text[] = "dynamic RAMFS";
     if (!f || vfs_write(f, dynamic_text, sizeof(dynamic_text)) !=
               (int)sizeof(dynamic_text)) {
@@ -73,7 +73,7 @@ void test_vfs(void) {
     }
     vfs_close(f);
 
-    f = vfs_open("/home/Iham/dynamic.txt", O_RDONLY, current_cred());
+    f = vfs_open("/home/Iham/dynamic.txt", O_RDONLY, 0, current_cred());
     for (int i = 0; i < 64; i++) buf[i] = 0;
     n = f ? vfs_read(f, buf, sizeof(buf) - 1) : -1;
     if (f) vfs_close(f);

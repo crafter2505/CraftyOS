@@ -2,6 +2,7 @@
 #include "kprintf.h"
 #include "memory_map.h"
 #include "address_space.h"
+#include "spinlock.h"
 
 struct page page_array[BUDDY_MAX_PAGES];
 uint64_t page_array_size = BUDDY_MAX_PAGES;
@@ -13,6 +14,8 @@ static uint64_t free_page_count = 0;
 static uint64_t free_block_counts[BUDDY_MAX_ORDER + 1] = {0};
 
 static uint64_t highest_phys_addr = 0;
+
+static struct spinlock buddy_lock = SPINLOCK_INITIALIZER;
 
 static struct page *phys_to_page(uint64_t phys) {
     uint64_t page_idx = phys / BUDDY_PAGE_SIZE;
@@ -188,6 +191,9 @@ static struct page *find_buddy(struct page *p, int order) {
 
 void *alloc_pages(int order) {
     if (order < 0 || order > BUDDY_MAX_ORDER) return 0;
+
+    irq_flags_t flags = spin_lock_irqsave(&buddy_lock);
+
     int found = -1;
     for (int o = order; o <= BUDDY_MAX_ORDER; o++) {
         if (free_lists[o] != 0) {
@@ -195,7 +201,10 @@ void *alloc_pages(int order) {
             break;
         }
     }
-    if (found == -1) return 0;
+    if (found == -1) {
+        spin_unlock_irqrestore(&buddy_lock, flags);
+        return 0;
+    }
 
     struct page *block = free_lists[found];
     free_list_remove(block);
@@ -208,21 +217,27 @@ void *alloc_pages(int order) {
         upper->order = (uint8_t)found;
         free_list_push(upper);
     }
+
     block->flags = PAGE_FLAG_BUDDY_ALLOC;
     block->order = (uint8_t)order;
     block->next = 0;
     block->prev = 0;
 
-    return (void *)page_to_phys(block);
+    void *addr = (void *)page_to_phys(block);
+    spin_unlock_irqrestore(&buddy_lock, flags);
+    return addr;
 }
 
 void free_pages(void *addr, int order) {
-    if (order < 0 || order > BUDDY_MAX_ORDER) return;
-    if (!addr) return;
+    if (order < 0 || order > BUDDY_MAX_ORDER || !addr) return;
+
+    irq_flags_t flags = spin_lock_irqsave(&buddy_lock);
 
     struct page *p = phys_to_page((uint64_t)addr);
-    if (!p) return;
-    if (p->flags != PAGE_FLAG_BUDDY_ALLOC) return;
+    if (!p || p->flags != PAGE_FLAG_BUDDY_ALLOC) {
+        spin_unlock_irqrestore(&buddy_lock, flags);
+        return;
+    }
 
     while (order < BUDDY_MAX_ORDER) {
         struct page *buddy = find_buddy(p, order);
@@ -240,16 +255,39 @@ void free_pages(void *addr, int order) {
 
     p->order = (uint8_t)order;
     free_list_push(p);
+
+    spin_unlock_irqrestore(&buddy_lock, flags);
+}
+
+uint64_t buddy_get_free_pages(void) {
+    irq_flags_t flags = spin_lock_irqsave(&buddy_lock);
+    uint64_t count = free_page_count;
+    spin_unlock_irqrestore(&buddy_lock, flags);
+    return count;
 }
 
 void buddy_dump_stats(void) {
-    kprintf("  Buddy: %d managed pages, %d free\n",
-            (uint64_t)total_managed_pages, free_page_count);
+    uint64_t total_pages;
+    uint64_t free_pages_count;
+    uint64_t block_counts[BUDDY_MAX_ORDER + 1];
 
-    for (int o = 0; o <= BUDDY_MAX_ORDER; o++) {
-        if (free_block_counts[o] > 0) {
+    irq_flags_t flags = spin_lock_irqsave(&buddy_lock);
+
+    total_pages = total_managed_pages;
+    free_pages_count = free_page_count;
+    for (int order = 0; order <= BUDDY_MAX_ORDER; order++) {
+        block_counts[order] = free_block_counts[order];
+    }
+
+    spin_unlock_irqrestore(&buddy_lock, flags);
+
+    kprintf("  Buddy: %d managed pages, %d free\n",
+            total_pages, free_pages_count);
+
+    for (int order = 0; order <= BUDDY_MAX_ORDER; order++) {
+        if (block_counts[order] > 0) {
             kprintf("    order %d (%d pages): %d blocks\n",
-                    o, (1 << o), free_block_counts[o]);
+                    order, (1 << order), block_counts[order]);
         }
     }
 }

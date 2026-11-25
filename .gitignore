@@ -3,6 +3,7 @@ build/
 *.obj
 *.elf
 *.bin
+*.EFI
 
 *.img
 *.iso
@@ -18,7 +19,7 @@ bios-serial.log
 *~
 .DS_Store
 .vscode/
-.idea/bootloader/uefi/BOOTX64.EFI
+.idea/
 bootloader/uefi/main.obj
 
 *.d

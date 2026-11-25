@@ -3,6 +3,7 @@
 
 #include "types.h"
 #include "cred.h"
+#include <craftyos/fcntl.h>
 
 #define S_IFMT   0170000
 #define S_IFREG  0100000
@@ -26,19 +27,6 @@
 #define S_IWOTH  00002
 #define S_IXOTH  00001
 
-#define O_RDONLY 0x0000
-#define O_WRONLY 0x0001
-#define O_RDWR   0x0002
-#define O_CREAT  0x0040
-#define O_TRUNC  0x0200
-#define O_APPEND 0x0400
-#define O_DIRECTORY 0x10000
-
-#define SEEK_SET 0
-#define SEEK_CUR 1
-#define SEEK_END 2
-
-
 struct inode;
 struct file;
 struct vfs_mount;
@@ -54,10 +42,11 @@ struct file_operations {
 
 struct inode_operations {
     struct inode *(*lookup)(struct inode *dir, const char *name);
-    int (*readdir)(struct inode *dir, uint64_t index,
-                   char *out_name, uint64_t name_len);
-    int (*create)(struct inode *dir, const char *name, uint32_t mode);
+    int (*readdir)(struct inode *dir, uint64_t index, char *out_name, uint64_t name_len);
+    int (*create)(struct inode *dir, const char *name, uint32_t mode, uid_t uid, gid_t gid, struct inode **out);
+    int (*mkdir)(struct inode *dir, const char *name, uint32_t mode, uid_t uid, gid_t gid);
     int (*unlink)(struct inode *dir, const char *name);
+    int (*truncate)(struct inode *inode, uint64_t size);
     void (*release)(struct inode *inode);
 };
 
@@ -116,7 +105,9 @@ void vfs_init(void);
 int vfs_mount(const char *path, struct inode *root);
 void vfs_mount_set_free_hook(const char *path, void (*hook)(void *));
 struct inode *vfs_lookup(const char *path, struct cred *cred);
-struct file *vfs_open(const char *path, uint32_t flags, struct cred *cred);
+struct file *vfs_open(const char *path, uint32_t flags, uint32_t mode, struct cred *cred);
+int vfs_mkdir(const char *path, uint32_t mode, struct cred *cred);
+int vfs_unlink(const char *path, struct cred *cred);
 int vfs_read(struct file *f, void *buf, uint64_t count);
 int vfs_write(struct file *f, const void *buf, uint64_t count);
 int vfs_close(struct file *f);

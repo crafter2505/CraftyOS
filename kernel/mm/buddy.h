@@ -11,6 +11,7 @@
 void buddy_init(void);
 void *alloc_pages(int order);
 void  free_pages(void *addr, int order);
+uint64_t buddy_get_free_pages(void);
 void  buddy_dump_stats(void);
 
 #endif

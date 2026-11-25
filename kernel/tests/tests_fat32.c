@@ -30,7 +30,7 @@ void test_fat32(void) {
     }
 
     /* Test 3: open /mnt/EFI/BOOT/kernel.elf */
-    struct file *f = vfs_open("/mnt/EFI/BOOT/kernel.elf", O_RDONLY, current_cred());
+    struct file *f = vfs_open("/mnt/EFI/BOOT/kernel.elf", O_RDONLY, 0, current_cred());
     if (!f) {
         kprintf("  [3] FAIL: cannot open kernel.elf\n");
         return;
@@ -60,7 +60,7 @@ void test_fat32(void) {
     }
 
     /* Test 5: read more (make sure cluster chain works) */
-    f = vfs_open("/mnt/EFI/BOOT/kernel.elf", O_RDONLY, current_cred());
+    f = vfs_open("/mnt/EFI/BOOT/kernel.elf", O_RDONLY, 0, current_cred());
     if (f) {
         uint8_t buf[2048];
         n = vfs_read(f, buf, sizeof(buf));
@@ -73,7 +73,7 @@ void test_fat32(void) {
     }
 
     /* Test 6: long filename lookup */
-    struct file *lf = vfs_open("/mnt/longfilename.txt", O_RDONLY, current_cred());
+    struct file *lf = vfs_open("/mnt/longfilename.txt", O_RDONLY, 0, current_cred());
     if (lf) {
         char buf[64];
         int n = vfs_read(lf, buf, sizeof(buf) - 1);

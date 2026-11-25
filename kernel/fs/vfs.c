@@ -2,6 +2,9 @@
 #include "kmalloc.h"
 #include "kprintf.h"
 
+#define VFS_PATH_MAX 4096
+#define VFS_NAME_MAX 256
+
 static struct vfs_mount *root_mount = 0;
 
 static struct vfs_mount *mounts = 0;
@@ -129,52 +132,181 @@ struct inode *vfs_lookup(const char *path, struct cred *cred) {
     return cur;
 }
 
-struct file *vfs_open(const char *path, uint32_t flags, struct cred *cred) {
-    if (!cred) return 0;
-    struct inode *i = vfs_lookup(path, cred);
-    if (!i) return 0;
+static int vfs_split_parent(const char *path, char *parent, char *name) {
+    if (!path || !path[0] || !parent || !name) return -1;
+
+    uint64_t len = 0;
+    while (path[len] && len < VFS_PATH_MAX) len++;
+    if (len == 0 || len >= VFS_PATH_MAX || path[len - 1] == '/') return -1;
+
+    uint64_t slash = (uint64_t)-1;
+    for (uint64_t i = 0; i < len; i++) {
+        if (path[i] == '/') slash = i;
+    }
+
+    uint64_t name_start = slash == (uint64_t)-1 ? 0 : slash + 1;
+    uint64_t name_len = len - name_start;
+    if (name_len == 0 || name_len >= VFS_NAME_MAX) return -1;
+
+    for (uint64_t i = 0; i < name_len; i++) name[i] = path[name_start + i];
+    name[name_len] = 0;
+    if (name_len == 1 && name[0] == '.') return -1;
+    if (name_len == 2 && name[0] == '.' && name[1] == '.') return -1;
+
+    if (slash == (uint64_t)-1 || slash == 0) {
+        parent[0] = '/';
+        parent[1] = 0;
+    } else {
+        for (uint64_t i = 0; i < slash; i++) parent[i] = path[i];
+        parent[slash] = 0;
+    }
+
+    return 0;
+}
+struct file *vfs_open(const char *path, uint32_t flags, uint32_t mode, struct cred *cred) {
+    if (!path || !cred || (flags & ~(uint32_t)O_KNOWN_MASK)) return 0;
+    if ((flags & O_EXCL) && !(flags & O_CREAT)) return 0;
+    if ((flags & O_CREAT) && (flags & O_DIRECTORY)) return 0;
+
+    struct inode *inode = vfs_lookup(path, cred);
+
+    if (inode && (flags & O_CREAT) && (flags & O_EXCL)) {
+        vfs_free_inode(inode);
+        return 0;
+    }
+
+    if (!inode && (flags & O_CREAT)) {
+        char parent_path[VFS_PATH_MAX];
+        char name[VFS_NAME_MAX];
+
+        if (vfs_split_parent(path, parent_path, name) != 0) return 0;
+
+        struct inode *parent = vfs_lookup(parent_path, cred);
+        if (!parent) return 0;
+
+        if (!(parent->mode & S_IFDIR) ||
+            cred_check(cred, parent, CRED_W | CRED_X) != 0 ||
+            !parent->i_op || !parent->i_op->create) {
+            vfs_free_inode(parent);
+            return 0;
+        }
+
+        uint32_t create_mode = mode & ~cred->umask & 0777;
+        int rc = parent->i_op->create(parent, name, create_mode,
+                                      cred->euid, cred->egid, &inode);
+        if (rc != 0 || !inode) {
+            vfs_free_inode(parent);
+            return 0;
+        }
+
+        inode->mount = parent->mount;
+        vfs_free_inode(parent);
+    }
+
+    if (!inode) return 0;
 
     uint32_t want;
-    switch (flags & 3) {
+    switch (flags & O_ACCMODE) {
     case O_RDONLY: want = CRED_R; break;
     case O_WRONLY: want = CRED_W; break;
     case O_RDWR:   want = CRED_R | CRED_W; break;
     default:
-        vfs_free_inode(i);
+        vfs_free_inode(inode);
         return 0;
     }
 
     if (flags & O_TRUNC) want |= CRED_W;
-    if (cred_check(cred, i, want) != 0) {
-        vfs_free_inode(i);
+    if (cred_check(cred, inode, want) != 0) {
+        vfs_free_inode(inode);
         return 0;
     }
 
-    if ((flags & O_DIRECTORY) && !(i->mode & S_IFDIR)) {
-        vfs_free_inode(i);
+    if ((flags & O_DIRECTORY) && !(inode->mode & S_IFDIR)) {
+        vfs_free_inode(inode);
         return 0;
     }
-    if (!(flags & O_DIRECTORY) && (i->mode & S_IFDIR)) {
-        vfs_free_inode(i);
-        return 0;
-    }
-
-    struct file *f = (struct file *)kmalloc(sizeof(struct file));
-    if (!f) {
-        vfs_free_inode(i);
+    if (!(flags & O_DIRECTORY) && (inode->mode & S_IFDIR)) {
+        vfs_free_inode(inode);
         return 0;
     }
 
-    f->inode = i;
-    f->pos = 0;
-    f->flags = flags;
-    f->refcount = 1;
+    struct file *file = (struct file *)kmalloc(sizeof(*file));
+    if (!file) {
+        vfs_free_inode(inode);
+        return 0;
+    }
 
-    i->refcount++;
+    if (flags & O_TRUNC) {
+        if (!inode->i_op || !inode->i_op->truncate ||
+            inode->i_op->truncate(inode, 0) != 0) {
+            kfree(file);
+            vfs_free_inode(inode);
+            return 0;
+        }
+    }
 
-    return f;
+    file->inode = inode;
+    file->pos = 0;
+    file->flags = flags;
+    file->refcount = 1;
+    inode->refcount++;
+
+    return file;
 }
 
+int vfs_mkdir(const char *path, uint32_t mode, struct cred *cred) {
+    if (!path || !cred) return -1;
+
+    char parent_path[VFS_PATH_MAX];
+    char name[VFS_NAME_MAX];
+    if (vfs_split_parent(path, parent_path, name) != 0) return -1;
+
+    struct inode *parent = vfs_lookup(parent_path, cred);
+    if (!parent) return -1;
+
+    if (!(parent->mode & S_IFDIR) ||
+        cred_check(cred, parent, CRED_W | CRED_X) != 0 ||
+        !parent->i_op || !parent->i_op->mkdir) {
+        vfs_free_inode(parent);
+        return -1;
+    }
+
+    uint32_t create_mode = mode & ~cred->umask & 0777;
+    int rc = parent->i_op->mkdir(parent, name, create_mode,
+                                 cred->euid, cred->egid);
+    vfs_free_inode(parent);
+    return rc;
+}
+
+int vfs_unlink(const char *path, struct cred *cred) {
+    if (!path || !cred) return -1;
+
+    char parent_path[VFS_PATH_MAX];
+    char name[VFS_NAME_MAX];
+    if (vfs_split_parent(path, parent_path, name) != 0) return -1;
+
+    struct inode *target = vfs_lookup(path, cred);
+    if (!target) return -1;
+    if (vfs_is_mount_root(target)) {
+        vfs_free_inode(target);
+        return -1;
+    }
+    vfs_free_inode(target);
+
+    struct inode *parent = vfs_lookup(parent_path, cred);
+    if (!parent) return -1;
+
+    if (!(parent->mode & S_IFDIR) ||
+        cred_check(cred, parent, CRED_W | CRED_X) != 0 ||
+        !parent->i_op || !parent->i_op->unlink) {
+        vfs_free_inode(parent);
+        return -1;
+    }
+
+    int rc = parent->i_op->unlink(parent, name);
+    vfs_free_inode(parent);
+    return rc;
+}
 int vfs_read(struct file *f, void *buf, uint64_t count) {
     if (!f || !f->inode || !buf) return -1;
     if ((f->flags & 3) == O_WRONLY) return -1;

@@ -92,5 +92,5 @@ uint64_t pmm_get_total_pages(void) {
 }
 
 uint64_t pmm_get_free_pages(void) {
-    return free_page_count;
+    return buddy_get_free_pages();
 }

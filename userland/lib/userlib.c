@@ -1,4 +1,5 @@
 #include "userlib.h"
+#include <stdarg.h>
 
 long syscall0(long n) {
     long ret;
@@ -46,10 +47,9 @@ long syscall4(long n, long a, long b, long c, long d) {
     return ret;
 }
 
-/* Wrappers */
 void _exit(int status) {
     syscall1(SYS_exit, status);
-    for (;;);   /* unreachable */
+    for (;;);
 }
 
 int write(int fd, const void *buf, size_t count) {
@@ -60,8 +60,25 @@ int read(int fd, void *buf, size_t count) {
     return (int)syscall3(SYS_read, fd, (long)buf, (long)count);
 }
 
-int open(const char *path, int flags) {
-    return (int)syscall2(SYS_open, (long)path, flags);
+int open(const char *path, int flags, ...) {
+    mode_t mode = 0;
+
+    if (flags & O_CREAT) {
+        va_list args;
+        va_start(args, flags);
+        mode = va_arg(args, mode_t);
+        va_end(args);
+    }
+
+    return (int)syscall3(SYS_open, (long)path, flags, mode);
+}
+
+int mkdir(const char *path, mode_t mode) {
+    return (int)syscall2(SYS_mkdir, (long)path, mode);
+}
+
+int unlink(const char *path) {
+    return (int)syscall1(SYS_unlink, (long)path);
 }
 
 int close(int fd) {

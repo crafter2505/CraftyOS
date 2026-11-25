@@ -164,7 +164,7 @@ int cmd_cat(int argc, char **argv) {
         return 1;
     }
 
-    struct file *f = vfs_open(resolved, 0, current_cred());
+    struct file *f = vfs_open(resolved, 0, 0, current_cred());
     if (!f) {
         kprintf("cat: %s: no such file\n", argv[1]);
         return 1;

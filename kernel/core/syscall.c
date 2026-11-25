@@ -12,6 +12,7 @@
 #include "vfs.h"
 #include "elf.h"
 #include "cred.h"
+#include <craftyos/fcntl.h>
 
 #include <stddef.h>
 
@@ -25,7 +26,6 @@
 #define USER_SS      0x20
 
 #define PATH_MAX 4096
-#define MAX_OPEN_FLAGS 0x10000
 #define EXEC_MAX_ARGS 32
 #define EXEC_ARG_BYTES 2048
 
@@ -195,9 +195,10 @@ static int copy_from_user(void *kernel_buf, uint64_t user_ptr,
     return (int)len;
 }
 
-static int64_t sys_open(uint64_t path_user, uint32_t flags) {
+static int64_t sys_open(uint64_t path_user, uint32_t flags, uint32_t mode) {
     if (path_user == 0) return -1;
-    if (flags & ~(uint32_t)MAX_OPEN_FLAGS) return -1;
+    if ((flags & ~(uint32_t)O_KNOWN_MASK) ||
+        ((flags & O_EXCL) && !(flags & O_CREAT))) return -1;
 
     char path[PATH_MAX];
     int len = copy_user_string(path_user, path, PATH_MAX);
@@ -209,7 +210,7 @@ static int64_t sys_open(uint64_t path_user, uint32_t flags) {
     struct process *p = process_current();
     if (!p) return -1;
 
-    struct file *f = vfs_open(path, flags, current_cred());
+    struct file *f = vfs_open(path, flags, mode, current_cred());
     if (!f) {
         kprintf("  [sys_open] '%s' not found\n", path);
         return -1;
@@ -222,6 +223,20 @@ static int64_t sys_open(uint64_t path_user, uint32_t flags) {
     }
 
     return fd;
+}
+
+static int64_t sys_mkdir(uint64_t path_user, uint32_t mode) {
+    char path[PATH_MAX];
+    if (copy_user_string(path_user, path, sizeof(path)) < 0) return -1;
+
+    return vfs_mkdir(path, mode, current_cred());
+}
+
+static int64_t sys_unlink(uint64_t path_user) {
+    char path[PATH_MAX];
+    if (copy_user_string(path_user, path, sizeof(path)) < 0) return -1;
+
+    return vfs_unlink(path, current_cred());
 }
 
 static int64_t sys_close(int fd) {
@@ -337,7 +352,17 @@ void syscall_handler(uint64_t sysno, struct syscall_regs *regs) {
         break;
     }
     case SYS_open: {
-        int64_t ret = sys_open(regs->rdi, (uint32_t)regs->rsi);
+        int64_t ret = sys_open(regs->rdi, (uint32_t)regs->rsi, (uint32_t)regs->rdx);
+        regs->rax = (uint64_t)ret;
+        break;
+    }
+    case SYS_mkdir: {
+        int64_t ret = sys_mkdir(regs->rdi, (uint32_t)regs->rsi);
+        regs->rax = (uint64_t)ret;
+        break;
+    }
+    case SYS_unlink: {
+        int64_t ret = sys_unlink(regs->rdi);
         regs->rax = (uint64_t)ret;
         break;
     }

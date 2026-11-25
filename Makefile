@@ -1,7 +1,7 @@
 ASM      := nasm
 ASMFLAGS := -f bin
 CC       := gcc
-CFLAGS   := -m64 -std=c11 -mcmodel=kernel -ffreestanding -mgeneral-regs-only -fno-pic -mno-red-zone -fno-stack-protector -nostdlib -Wall -Wextra -Ikernel -Ikernel/mm -Ikernel/core -Ikernel/drivers -Ikernel/lib -Ikernel/arch -Ikernel/fs -Ikernel/shell -c
+CFLAGS   := -m64 -std=c11 -mcmodel=kernel -ffreestanding -mgeneral-regs-only -fno-pic -mno-red-zone -fno-stack-protector -nostdlib -Wall -Wextra -Iinclude/uapi -Ikernel -Ikernel/mm -Ikernel/core -Ikernel/drivers -Ikernel/lib -Ikernel/arch -Ikernel/fs -Ikernel/shell -c
 LD       := ld
 LDFLAGS  := -m elf_x86_64 -T kernel/linker.ld -nostdlib -static
 
@@ -32,7 +32,7 @@ STAGE2_BIN := build/stage2.bin
 KERNEL_ELF := build/kernel.elf
 USER_HELLO := build/user/hello.elf
 
-USERLAND_BINS := hello ls cat sh
+USERLAND_BINS := hello ls cat sh fscheck
 USERLAND_ELFS := $(patsubst %,build/userland/%.elf,$(USERLAND_BINS))
 USERLAND_CRT0 := build/userland/crt0.o
 
@@ -44,7 +44,7 @@ USER_CFLAGS := -nostdlib -static -nostartfiles -ffreestanding -fno-pic \
                -Wl,-z,max-page-size=0x1000 \
                -Wl,-z,noseparate-code \
                -Wl,--build-id=none \
-               -Iuserland/lib
+               -Iinclude/uapi -Iuserland/lib
 
 
 KERNEL_SECTOR := 40
@@ -125,6 +125,7 @@ $(UEFI_IMG): $(UEFI_EFI) $(KERNEL_ELF) $(USER_HELLO) $(USERLAND_ELFS)
 	mcopy -i $@ build/userland/ls.elf ::/EFI/BOOT/ls
 	mcopy -i $@ build/userland/cat.elf ::/EFI/BOOT/cat
 	mcopy -i $@ build/userland/sh.elf ::/EFI/BOOT/sh
+	mcopy -i $@ build/userland/fscheck.elf ::/EFI/BOOT/fscheck
 	printf 'hello from a long name\n' > /tmp/longfilename.txt
 	mcopy -i $@ /tmp/longfilename.txt ::/longfilename.txt
 
