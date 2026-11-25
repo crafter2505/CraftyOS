@@ -21,6 +21,8 @@ void test_isolation(void);
 void test_process_lifecycle(void);
 void test_ahci(void);
 void test_vfs(void);
+void test_vfs_permissions(void);
+void test_vfs_open_readdir(void);
 void test_fat32(void);
 void test_file_syscalls(void);
 void test_wait(void);
