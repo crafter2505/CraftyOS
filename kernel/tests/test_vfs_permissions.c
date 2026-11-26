@@ -265,3 +265,162 @@ cleanup:
     kprintf("=== VFS open/readdir permission test %s ===\n",
             passed ? "PASSED" : "FAILED");
 }
+
+
+static const char *setattr_probe_path = "/etc/.vfs_setattr_probe";
+
+static int check_setattr_stat(struct cred *cred, uint32_t mode, uid_t uid, gid_t gid, const char *label) {
+    struct vfs_stat st;
+    int passed = vfs_stat(setattr_probe_path, &st, cred) == 0 &&
+                 (st.mode & S_IFMT) == S_IFREG &&
+                 (st.mode & 0777) == mode &&
+                 st.uid == uid &&
+                 st.gid == gid;
+
+    kprintf("  [%s] %s\n", passed ? "PASS" : "FAIL", label);
+    return passed;
+}
+
+void test_vfs_setattr(void) {
+    kprintf("\n=== VFS chmod/chown test ===\n");
+
+    struct cred root_cred;
+    struct cred iham_cred;
+    struct cred other_cred;
+
+    init_test_cred(&root_cred, 0, 0);
+    init_test_cred(&iham_cred, 1000, 1000);
+    init_test_cred(&other_cred, 100, 100);
+    iham_cred.egid = 2000;
+
+    int passed = 1;
+    int probe_created = 0;
+
+    struct file *file = vfs_open(setattr_probe_path,
+                                 O_CREAT | O_EXCL | O_WRONLY,
+                                 0600,
+                                 &root_cred);
+    if (!file) {
+        kprintf("  [FAIL] could not create metadata probe\n");
+        passed = 0;
+        goto cleanup;
+    }
+
+    probe_created = 1;
+    if (vfs_close(file) != 0) {
+        kprintf("  [FAIL] could not close metadata probe\n");
+        passed = 0;
+        goto cleanup;
+    }
+
+    if (vfs_chmod(setattr_probe_path, 0640, &root_cred) != 0) {
+        kprintf("  [FAIL] root chmod failed\n");
+        passed = 0;
+        goto cleanup;
+    }
+    if (!check_setattr_stat(&root_cred, 0640, 0, 0,
+                            "chmod mode persists after a fresh lookup")) passed = 0;
+
+    if (vfs_chmod(setattr_probe_path, 04755, &root_cred) == 0) {
+        kprintf("  [FAIL] chmod accepted unsupported special bits\n");
+        passed = 0;
+    } else {
+        kprintf("  [PASS] chmod rejects unsupported special bits\n");
+    }
+
+    if (vfs_chmod(setattr_probe_path, 0600, &iham_cred) == 0) {
+        kprintf("  [FAIL] non-owner chmod unexpectedly succeeded\n");
+        passed = 0;
+    } else {
+        kprintf("  [PASS] non-owner cannot chmod the file\n");
+    }
+
+    if (vfs_chown(setattr_probe_path, 1000, 1000, &root_cred) != 0) {
+        kprintf("  [FAIL] root chown failed\n");
+        passed = 0;
+        goto cleanup;
+    }
+    if (!check_setattr_stat(&root_cred, 0640, 1000, 1000,
+                            "root chown metadata persists after a fresh lookup")) passed = 0;
+
+    if (vfs_chown(setattr_probe_path, (uid_t)-1, 2000, &iham_cred) != 0) {
+        kprintf("  [FAIL] owner could not change group to effective GID\n");
+        passed = 0;
+    } else if (!check_setattr_stat(&root_cred, 0640, 1000, 2000,
+                                   "owner group change persists after a fresh lookup")) {
+        passed = 0;
+    }
+
+    if (vfs_chown(setattr_probe_path, (uid_t)-1, 3000, &iham_cred) == 0) {
+        kprintf("  [FAIL] owner changed group to a non-effective GID\n");
+        passed = 0;
+    } else {
+        kprintf("  [PASS] owner cannot change to a different group\n");
+    }
+
+    if (vfs_chown(setattr_probe_path, 1000, (gid_t)-1, &iham_cred) == 0) {
+        kprintf("  [FAIL] non-root chown unexpectedly accepted a UID\n");
+        passed = 0;
+    } else {
+        kprintf("  [PASS] non-root cannot change the file UID\n");
+    }
+
+    if (vfs_chown(setattr_probe_path, (uid_t)-1, 100, &other_cred) == 0) {
+        kprintf("  [FAIL] non-owner chown unexpectedly succeeded\n");
+        passed = 0;
+    } else {
+        kprintf("  [PASS] non-owner cannot change the file GID\n");
+    }
+
+    if (vfs_chown(setattr_probe_path, (uid_t)-1, (gid_t)-1, &iham_cred) != 0) {
+        kprintf("  [FAIL] owner no-op chown failed\n");
+        passed = 0;
+    } else {
+        kprintf("  [PASS] owner can request an unchanged ownership\n");
+    }
+
+    if (vfs_chmod(setattr_probe_path, 0600, &iham_cred) != 0) {
+        kprintf("  [FAIL] file owner chmod failed\n");
+        passed = 0;
+    } else if (!check_setattr_stat(&root_cred, 0600, 1000, 2000,
+                                   "owner chmod persists after a fresh lookup")) {
+        passed = 0;
+    }
+
+    if (vfs_chmod(setattr_probe_path, 0600, 0) == 0) {
+        kprintf("  [FAIL] chmod accepted a NULL credential\n");
+        passed = 0;
+    } else {
+        kprintf("  [PASS] chmod rejects a NULL credential\n");
+    }
+
+    if (vfs_chown(setattr_probe_path, 2000, 3000, 0) == 0) {
+        kprintf("  [FAIL] chown accepted a NULL credential\n");
+        passed = 0;
+    } else {
+        kprintf("  [PASS] chown rejects a NULL credential\n");
+    }
+
+    if (vfs_chown(setattr_probe_path, 2000, 3000, &root_cred) != 0) {
+        kprintf("  [FAIL] root could not change owner and group\n");
+        passed = 0;
+    } else if (!check_setattr_stat(&root_cred, 0600, 2000, 3000,
+                                   "root owner and group change persists")) {
+        passed = 0;
+    }
+
+cleanup:
+    if (probe_created && vfs_unlink(setattr_probe_path, &root_cred) != 0) {
+        kprintf("  [FAIL] could not remove metadata probe\n");
+        passed = 0;
+    }
+
+    if (probe_created &&
+        !check_lookup(setattr_probe_path, &root_cred, 0,
+                      "metadata probe was removed")) {
+        passed = 0;
+    }
+
+    kprintf("=== VFS chmod/chown test %s ===\n",
+            passed ? "PASSED" : "FAILED");
+}

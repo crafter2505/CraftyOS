@@ -72,6 +72,18 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    if (chmod(file, 0600) != 0) {
+        close(fd);
+        say("fscheck: chmod syscall failed\n");
+        return 1;
+    }
+
+    if (chown(file, (uid_t)-1, (gid_t)-1) != 0) {
+        close(fd);
+        say("fscheck: chown syscall failed\n");
+        return 1;
+    }
+
     int duplicate = open(file, O_CREAT | O_EXCL | O_WRONLY, 0600);
     if (duplicate >= 0) {
         close(duplicate);

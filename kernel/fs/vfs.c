@@ -307,6 +307,76 @@ int vfs_unlink(const char *path, struct cred *cred) {
     vfs_free_inode(parent);
     return rc;
 }
+
+static int vfs_setattr(struct inode *inode, const struct iattr *attr) {
+    if (!inode || !attr || (attr->valid & ~VFS_ATTR_ALL)) return -1;
+    if (!inode->i_op || !inode->i_op->setattr) return -1;
+
+    return inode->i_op->setattr(inode, attr);
+}
+
+int vfs_chmod(const char *path, mode_t mode, struct cred *cred) {
+    if (!path || !cred || (mode & ~0777u)) return -1;
+
+    struct inode *inode = vfs_lookup(path, cred);
+    if (!inode) return -1;
+
+    if (cred->euid != 0 && cred->euid != inode->uid) {
+        vfs_free_inode(inode);
+        return -1;
+    }
+
+    /*
+     * TODO: support setuid, setgid, and sticky bits after their
+     * execution and directory semantics are implemented.
+     */
+    struct iattr attr = {
+        .valid = VFS_ATTR_MODE,
+        .mode = mode,
+        .uid = 0,
+        .gid = 0,
+    };
+
+    int rc = vfs_setattr(inode, &attr);
+    vfs_free_inode(inode);
+    return rc;
+}
+
+int vfs_chown(const char *path, uid_t uid, gid_t gid, struct cred *cred) {
+    if (!path || !cred) return -1;
+
+    struct inode *inode = vfs_lookup(path, cred);
+    if (!inode) return -1;
+
+    if (cred->euid != 0) {
+        if (cred->euid != inode->uid ||
+            uid != (uid_t)-1 ||
+            (gid != (gid_t)-1 && gid != cred->egid)) {
+            vfs_free_inode(inode);
+            return -1;
+        }
+    }
+
+    if (uid == (uid_t)-1 && gid == (gid_t)-1) {
+        vfs_free_inode(inode);
+        return 0;
+    }
+
+    struct iattr attr = {
+        .valid = 0,
+        .mode = 0,
+        .uid = uid,
+        .gid = gid,
+    };
+
+    if (uid != (uid_t)-1) attr.valid |= VFS_ATTR_UID;
+    if (gid != (gid_t)-1) attr.valid |= VFS_ATTR_GID;
+
+    int rc = vfs_setattr(inode, &attr);
+    vfs_free_inode(inode);
+    return rc;
+}
+
 int vfs_read(struct file *f, void *buf, uint64_t count) {
     if (!f || !f->inode || !buf) return -1;
     if ((f->flags & 3) == O_WRONLY) return -1;

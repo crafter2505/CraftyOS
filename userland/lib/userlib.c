@@ -81,6 +81,14 @@ int unlink(const char *path) {
     return (int)syscall1(SYS_unlink, (long)path);
 }
 
+int chmod(const char *path, mode_t mode) {
+    return (int)syscall2(SYS_chmod, (long)path, (long)mode);
+}
+
+int chown(const char *path, uid_t owner, gid_t group) {
+    return (int)syscall3(SYS_chown, (long)path, (long)owner, (long)group);
+}
+
 int close(int fd) {
     return (int)syscall1(SYS_close, fd);
 }

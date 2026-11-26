@@ -27,6 +27,11 @@
 #define S_IWOTH  00002
 #define S_IXOTH  00001
 
+#define VFS_ATTR_MODE 0x01u
+#define VFS_ATTR_UID  0x02u
+#define VFS_ATTR_GID  0x04u
+#define VFS_ATTR_ALL  (VFS_ATTR_MODE | VFS_ATTR_UID | VFS_ATTR_GID)
+
 struct inode;
 struct file;
 struct vfs_mount;
@@ -40,6 +45,13 @@ struct file_operations {
     int (*close)(struct file *f);
 };
 
+struct iattr {
+    uint32_t valid;
+    mode_t mode;
+    uid_t uid;
+    gid_t gid;
+};
+
 struct inode_operations {
     struct inode *(*lookup)(struct inode *dir, const char *name);
     int (*readdir)(struct inode *dir, uint64_t index, char *out_name, uint64_t name_len);
@@ -47,6 +59,7 @@ struct inode_operations {
     int (*mkdir)(struct inode *dir, const char *name, uint32_t mode, uid_t uid, gid_t gid);
     int (*unlink)(struct inode *dir, const char *name);
     int (*truncate)(struct inode *inode, uint64_t size);
+    int (*setattr)(struct inode *inode, const struct iattr *attr);
     void (*release)(struct inode *inode);
 };
 
@@ -115,5 +128,7 @@ uint64_t vfs_seek(struct file *f, uint64_t offset, int whence);
 int vfs_readdir(struct inode *dir, uint64_t index,  char *out_name, uint64_t name_len, struct cred *cred);
 struct inode *vfs_alloc_inode(void);
 void vfs_free_inode(struct inode *i);
+int vfs_chmod(const char *path, mode_t mode, struct cred *cred);
+int vfs_chown(const char *path, uid_t uid, gid_t gid, struct cred *cred);
 
 #endif

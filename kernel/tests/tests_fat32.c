@@ -105,5 +105,18 @@ void test_fat32(void) {
         kprintf("  [8] FAIL: stat\n");
     };
 
+    /* Test 9: read-only FAT32 rejects metadata changes */
+    if (vfs_chmod("/mnt/efi/boot/kernel.elf", 0444, current_cred()) == 0) {
+        kprintf("  [9] FAIL: FAT32 unexpectedly accepted chmod\n");
+    } else {
+        kprintf("  [9] PASS: read-only FAT32 rejected chmod\n");
+    }
+
+    if (vfs_chown("/mnt/efi/boot/kernel.elf", 1, 1, current_cred()) == 0) {
+        kprintf("  [9] FAIL: FAT32 unexpectedly accepted chown\n");
+    } else {
+        kprintf("  [9] PASS: read-only FAT32 rejected chown\n");
+    }
+
     kprintf("=== FAT32 test done ===\n");
 }

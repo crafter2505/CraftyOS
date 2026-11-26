@@ -25,6 +25,7 @@ void run_all_tests(void) {
     test_vfs();
     test_vfs_permissions();
     test_vfs_open_readdir();
+    test_vfs_setattr();
     test_fat32();
     test_file_syscalls();
     test_wait();

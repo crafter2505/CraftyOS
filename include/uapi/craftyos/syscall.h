@@ -22,5 +22,7 @@
 #define SYS_setgid        17
 #define SYS_mkdir         18
 #define SYS_unlink        19
+#define SYS_chmod         20
+#define SYS_chown         21
 
 #endif

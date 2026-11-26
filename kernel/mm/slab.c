@@ -138,13 +138,48 @@ void kmem_cache_free(struct kmem_cache *cache, void *ptr) {
         return;
     }
 
-    for (void *free_obj = cache->free_list;
-         free_obj;
-         free_obj = *(void **)free_obj) {
+    void *free_obj = cache->free_list;
+    void *previous_free_obj = 0;
+    void *bad_free_obj = 0;
+    uint64_t scanned = 0;
+
+    while (free_obj && scanned < cache->total_objects) {
+        struct page *free_pg = page_from_virt((uint64_t)free_obj);
+
+        if (!free_pg ||
+            free_pg->flags != PAGE_FLAG_SLAB ||
+            free_pg->cache != cache) {
+            bad_free_obj = free_obj;
+            break;
+        }
+
+        uint64_t free_page_virt = page_to_virt(free_pg);
+        uint64_t free_offset = (uint64_t)free_obj - free_page_virt;
+
+        if (free_offset >= cache->objects_per_slab * cache->object_size ||
+            free_offset % cache->object_size != 0) {
+            bad_free_obj = free_obj;
+            break;
+        }
+
         if (free_obj == ptr) {
             spin_unlock_irqrestore(&slab_lock, flags);
             return;
         }
+
+        previous_free_obj = free_obj;
+        free_obj = *(void **)free_obj;
+        scanned++;
+    }
+
+    if (free_obj && !bad_free_obj) bad_free_obj = free_obj;
+
+    if (bad_free_obj) {
+        spin_unlock_irqrestore(&slab_lock, flags);
+        kprintf("[SLAB CORRUPT] cache=%s freeing=%x previous=%x bad=%x\n",
+                cache->name, (uint64_t)ptr,
+                (uint64_t)previous_free_obj, (uint64_t)bad_free_obj);
+        return;
     }
 
     *(void **)ptr = cache->free_list;
@@ -152,6 +187,49 @@ void kmem_cache_free(struct kmem_cache *cache, void *ptr) {
     cache->used_objects--;
 
     spin_unlock_irqrestore(&slab_lock, flags);
+}
+
+void kmem_cache_debug_validate(struct kmem_cache *cache, const char *where) {
+    if (!cache) return;
+
+    irq_flags_t flags = spin_lock_irqsave(&slab_lock);
+    void *free_obj = cache->free_list;
+    void *previous_free_obj = 0;
+    void *bad_free_obj = 0;
+    uint64_t scanned = 0;
+
+    while (free_obj && scanned < cache->total_objects) {
+        struct page *free_pg = page_from_virt((uint64_t)free_obj);
+
+        if (!free_pg ||
+            free_pg->flags != PAGE_FLAG_SLAB ||
+            free_pg->cache != cache) {
+            bad_free_obj = free_obj;
+            break;
+        }
+
+        uint64_t free_page_virt = page_to_virt(free_pg);
+        uint64_t free_offset = (uint64_t)free_obj - free_page_virt;
+
+        if (free_offset >= cache->objects_per_slab * cache->object_size ||
+            free_offset % cache->object_size != 0) {
+            bad_free_obj = free_obj;
+            break;
+        }
+
+        previous_free_obj = free_obj;
+        free_obj = *(void **)free_obj;
+        scanned++;
+    }
+
+    if (free_obj && !bad_free_obj) bad_free_obj = free_obj;
+    spin_unlock_irqrestore(&slab_lock, flags);
+
+    if (bad_free_obj) {
+        kprintf("[SLAB CHECK] stage=%s cache=%s previous=%x bad=%x\n",
+                where, cache->name,
+                (uint64_t)previous_free_obj, (uint64_t)bad_free_obj);
+    }
 }
 
 void slab_dump_stats(void) {

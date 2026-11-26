@@ -3,11 +3,11 @@
 
 #include <craftyos/syscall.h>
 #include <craftyos/fcntl.h>
+#include <craftyos/types.h>
 
 typedef unsigned long  size_t;
 typedef long           ssize_t;
 typedef long           off_t;
-typedef unsigned int   mode_t;
 
 long syscall0(long n);
 long syscall1(long n, long a);
@@ -31,6 +31,8 @@ int  wait(int pid);
 int  getpid(void);
 int  getppid(void);
 int  readdir(const char *path, int index, char *name, size_t name_len);
+int  chmod(const char *path, mode_t mode);
+int  chown(const char *path, uid_t owner, gid_t group);
 
 size_t strlen(const char *s);
 int    strcmp(const char *a, const char *b);

@@ -43,6 +43,7 @@ static void ramfs_release_inode(struct inode *inode);
 static int ramfs_read(struct file *file, void *buf, uint64_t count);
 static int ramfs_write(struct file *file, const void *buf, uint64_t count);
 static uint64_t ramfs_seek(struct file *file, uint64_t offset, int whence);
+static int ramfs_setattr(struct inode *inode, const struct iattr *attr);
 
 static struct inode_operations ramfs_i_op = {
     .lookup = ramfs_lookup,
@@ -52,6 +53,7 @@ static struct inode_operations ramfs_i_op = {
     .unlink = ramfs_unlink_op,
     .truncate = ramfs_truncate,
     .release = ramfs_release_inode,
+    .setattr = ramfs_setattr,
 };
 
 static struct file_operations ramfs_f_op = {
@@ -433,6 +435,41 @@ static int ramfs_truncate(struct inode *inode, uint64_t size) {
 
     node->size = size;
     inode->size = size;
+    spin_unlock_irqrestore(&node->lock, flags);
+    return 0;
+}
+
+static int ramfs_setattr(struct inode *inode, const struct iattr *attr) {
+    struct ramfs_node *node = inode_node(inode);
+    if (!node || !attr || (attr->valid & ~VFS_ATTR_ALL)) return -1;
+    if((attr->valid & VFS_ATTR_MODE) && (attr->mode & ~0777u)) return -1;
+
+    irq_flags_t flags = spin_lock_irqsave(&node->lock);
+
+    uint32_t node_mode = (node->is_dir ? S_IFDIR : S_IFREG) | node->mode;
+    uint32_t inode_mode = inode->mode & (S_IFMT | 0777);
+
+    if (node->unlinked ||
+        inode->uid != node->uid ||
+        inode->gid != node->gid ||
+        inode_mode != node_mode) {
+        spin_unlock_irqrestore(&node->lock, flags);
+        return -1;
+    }
+
+    if (attr->valid & VFS_ATTR_MODE) {
+        node->mode = attr->mode & 0777;
+        inode->mode = (inode->mode & S_IFMT) | node->mode;
+    }
+    if (attr->valid & VFS_ATTR_UID) {
+        node->uid = attr->uid;
+        inode->uid = attr->uid;
+    }
+    if (attr->valid & VFS_ATTR_GID) {
+        node->gid = attr->gid;
+        inode->gid = attr->gid;
+    }
+
     spin_unlock_irqrestore(&node->lock, flags);
     return 0;
 }

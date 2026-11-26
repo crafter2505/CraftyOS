@@ -2,9 +2,7 @@
 #define CRED_H
 
 #include "types.h"
-
-typedef uint32_t uid_t;
-typedef uint32_t gid_t;
+#include <craftyos/types.h>
 
 #define CRED_R 4
 #define CRED_W 2

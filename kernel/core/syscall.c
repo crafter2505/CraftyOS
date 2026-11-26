@@ -239,6 +239,28 @@ static int64_t sys_unlink(uint64_t path_user) {
     return vfs_unlink(path, current_cred());
 }
 
+static int64_t sys_chmod(uint64_t path_user, uint64_t mode_arg) {
+    if (path_user == 0 || mode_arg > 0xFFFFFFFFULL) return -1;
+
+    char path[PATH_MAX];
+    if (copy_user_string(path_user, path, sizeof(path)) < 0) return -1;
+
+    return vfs_chmod(path, (mode_t)mode_arg, current_cred());
+}
+
+static int64_t sys_chown(uint64_t path_user, uint64_t uid_arg, uint64_t gid_arg) {
+    if (path_user == 0 ||
+        uid_arg > 0xFFFFFFFFULL ||
+        gid_arg > 0xFFFFFFFFULL) {
+        return -1;
+    }
+
+    char path[PATH_MAX];
+    if (copy_user_string(path_user, path, sizeof(path)) < 0) return -1;
+
+    return vfs_chown(path, (uid_t)uid_arg, (gid_t)gid_arg, current_cred());
+}
+
 static int64_t sys_close(int fd) {
     struct process *p = process_current();
     if (!p) return -1;
@@ -363,6 +385,16 @@ void syscall_handler(uint64_t sysno, struct syscall_regs *regs) {
     }
     case SYS_unlink: {
         int64_t ret = sys_unlink(regs->rdi);
+        regs->rax = (uint64_t)ret;
+        break;
+    }
+    case SYS_chmod: {
+        int64_t ret = sys_chmod(regs->rdi, regs->rsi);
+        regs->rax = (uint64_t)ret;
+        break;
+    }
+    case SYS_chown: {
+        int64_t ret = sys_chown(regs->rdi, regs->rsi, regs->rdx);
         regs->rax = (uint64_t)ret;
         break;
     }
