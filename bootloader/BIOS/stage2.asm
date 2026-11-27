@@ -208,7 +208,7 @@ build_page_tables:
 
     ret
 
-%include "bootloader/gdt.asm"
+%include "bootloader/BIOS/gdt.asm"
 
 
 BITS 32

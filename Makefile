@@ -6,7 +6,8 @@ LD       := ld
 LDFLAGS  := -m elf_x86_64 -T kernel/linker.ld -nostdlib -static
 
 IMG        			:= CraftyOS.img
-UEFI_DIR   			:= bootloader/uefi
+BIOS_DIR            := bootloader/BIOS
+UEFI_DIR            := bootloader/UEFI
 UEFI_EFI   			:= $(UEFI_DIR)/BOOTX64.EFI
 UEFI_IMG   			:= crafty-uefi.img
 BIOS_LOG        	:= bios.log
@@ -17,8 +18,8 @@ OVMF_DIR   			:= /usr/share/OVMF
 OVMF_CODE  			?= $(OVMF_DIR)/OVMF_CODE_4M.fd
 OVMF_VARS  			?= $(OVMF_DIR)/OVMF_VARS_4M.fd
 OVMF_VARS_COPY 		:= build/OVMF_VARS_4M.fd
-STAGE1     			:= bootloader/stage1.asm
-STAGE2     			:= bootloader/stage2.asm
+STAGE1              := $(BIOS_DIR)/stage1.asm
+STAGE2              := $(BIOS_DIR)/stage2.asm
 
 KERNEL_SRCS 	:= $(shell find kernel -type f -name '*.c' -print -o -type f -name '*.asm' -print)
 KERNEL_C_SRCS 	:= $(filter %.c,$(KERNEL_SRCS))
@@ -63,7 +64,7 @@ build:
 $(STAGE1_BIN): $(STAGE1) | build
 	$(ASM) $(ASMFLAGS) $< -o $@
 
-$(STAGE2_BIN): $(STAGE2) bootloader/gdt.asm | build
+$(STAGE2_BIN): $(STAGE2) $(BIOS_DIR)/gdt.asm | build
 	$(ASM) $(ASMFLAGS) $< -o $@
 
 build/kernel/%.o: kernel/%.c Makefile | build
