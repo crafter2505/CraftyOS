@@ -326,6 +326,25 @@ static int64_t sys_readdir(uint64_t path_user, int64_t index,
     return 1;
 }
 
+static int64_t sys_exec(uint64_t path_user, uint64_t argv_user) {
+    char path[256];
+    if (copy_user_string(path_user, path, sizeof(path)) < 0) return -1;
+
+    char arg_storage[EXEC_ARG_BYTES];
+    const char *argv[EXEC_MAX_ARGS + 1];
+
+    if (argv_user) {
+        if (copy_user_argv(argv_user, arg_storage, sizeof(arg_storage), argv) < 0) {
+            return -1;
+        }
+    } else {
+        argv[0] = 0;
+    }
+
+    process_exec(path, argv);
+    return -1;
+}
+
 void syscall_handler(uint64_t sysno, struct syscall_regs *regs) {
     switch (sysno) {
     case SYS_exit: {
@@ -420,31 +439,9 @@ void syscall_handler(uint64_t sysno, struct syscall_regs *regs) {
     }
     
     case SYS_exec: {
-    char path[256];
-    if (copy_user_string(regs->rdi, path, sizeof(path)) < 0) {
-        regs->rax = (uint64_t)-1;
+        int64_t ret = sys_exec(regs->rdi, regs->rsi);
+        regs->rax = (uint64_t)ret;
         break;
-    }
-    const char *kargv[32];
-    char kstrings[32][128];
-    int kargc = 0;
-    uint64_t uargv = regs->rsi;
-    if (uargv) {
-        for (int i = 0; i < 31; i++) {
-            uint64_t uptr = 0;
-            if (!vmm_is_user_range(uargv + i * 8, 8)) break;
-            const uint64_t *p = (const uint64_t *)(uargv + i * 8);
-            uptr = *p;
-            if (uptr == 0) break;
-            if (copy_user_string(uptr, kstrings[i], sizeof(kstrings[i])) < 0) break;
-            kargv[i] = kstrings[i];
-            kargc++;
-        }
-    }
-    kargv[kargc] = 0;
-
-    process_exec(path, kargv);
-    break;
     }
 
     case SYS_readdir: {

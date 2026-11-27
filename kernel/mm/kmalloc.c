@@ -102,7 +102,3 @@ void kfree(void *ptr) {
 void kmalloc_dump_stats(void) {
     slab_dump_stats();
 }
-
-void kmalloc_debug_validate_1024(const char *where) {
-    if (buckets[6]) kmem_cache_debug_validate(buckets[6], where);
-}

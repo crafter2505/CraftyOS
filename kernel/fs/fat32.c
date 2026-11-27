@@ -5,7 +5,6 @@
 #include "ahci.h"
 #include "buddy.h"
 #include "address_space.h"
-#include "vmm.h"
 
 struct fat32_bpb {
     uint8_t  jmp[3];
@@ -117,13 +116,8 @@ static struct fat32_fs g_fs;
 static int read_sectors(uint64_t lba, uint32_t count, void *buf) {
     if (!buf) return -1;
     for (uint32_t i = 0; i < count; i++) {
-        kmalloc_debug_validate_1024("before AHCI sector read");
-        int ret = ahci_read_sector(g_fs.port, lba + i,
-                                   (uint8_t *)buf + i * 512);
-        kmalloc_debug_validate_1024("after AHCI sector read");
-        if (ret != 0) {
-            return -1;
-        }
+        if (ahci_read_sector(g_fs.port, lba + i,
+                             (uint8_t *)buf + i * 512) != 0) return -1;
     }
     return 0;
 }
@@ -224,8 +218,6 @@ static int fat32_build_dir_cache(struct inode *dir) {
     struct fat32_inode_data *d = (struct fat32_inode_data *)dir->fs_data;
     if (!d || !d->is_dir || d->cache_valid) return 0;
 
-    kmalloc_debug_validate_1024("fat32 cache entry");
-
     if (d->cache) {
         kfree(d->cache);
         d->cache = 0;
@@ -247,11 +239,6 @@ static int fat32_build_dir_cache(struct inode *dir) {
     while (cluster != 0 && cluster != 0xFFFFFFFF) {
         if (++iterations > MAX_ITER) break;
         if (read_cluster(cluster, cluster_buf) != 0) break;
-        kprintf("[FAT32 DMA TRACE] cluster=%d buf=%x phys=%x bytes=%d slab-page=%x\n",
-                (uint64_t)cluster, (uint64_t)cluster_buf,
-                vmm_translate((uint64_t)cluster_buf),
-                (uint64_t)g_fs.cluster_size, (uint64_t)0x3B90000);
-        kmalloc_debug_validate_1024("fat32 first-pass read");
         uint32_t n = g_fs.cluster_size / 32;
         struct fat32_dir_entry *entries = (struct fat32_dir_entry *)cluster_buf;
         for (uint32_t i = 0; i < n; i++) {
@@ -274,7 +261,6 @@ static int fat32_build_dir_cache(struct inode *dir) {
             count++;
             lfn_active = 0; lfn_len = 0;
         }
-        kmalloc_debug_validate_1024("fat32 first-pass parse");
         if (cluster != 0xFFFFFFFF) cluster = fat_next_cluster(cluster);
     }
 
@@ -287,7 +273,6 @@ static int fat32_build_dir_cache(struct inode *dir) {
     d->cache = (struct cached_dir_entry *)kmalloc(
         count * sizeof(struct cached_dir_entry));
     if (!d->cache) { free_cluster_buf(cluster_buf); return -1; }
-    kmalloc_debug_validate_1024("fat32 cache array allocated");
 
     cluster = d->first_cluster;
     iterations = 0;
@@ -295,12 +280,10 @@ static int fat32_build_dir_cache(struct inode *dir) {
     lfn_len = 0;
     lfn_buf[0] = 0;
     uint32_t idx = 0;
-    kmalloc_debug_validate_1024("fat32 second-pass setup");
 
     while (cluster != 0 && cluster != 0xFFFFFFFF && idx < count) {
         if (++iterations > MAX_ITER) break;
         if (read_cluster(cluster, cluster_buf) != 0) break;
-        kmalloc_debug_validate_1024("fat32 second-pass read");
         uint32_t n = g_fs.cluster_size / 32;
         struct fat32_dir_entry *entries = (struct fat32_dir_entry *)cluster_buf;
         for (uint32_t i = 0; i < n && idx < count; i++) {
@@ -348,7 +331,6 @@ static int fat32_build_dir_cache(struct inode *dir) {
             idx++;
             lfn_active = 0; lfn_len = 0; lfn_buf[0] = 0;
         }
-        kmalloc_debug_validate_1024("fat32 second-pass fill");
         if (cluster != 0xFFFFFFFF) cluster = fat_next_cluster(cluster);
     }
 

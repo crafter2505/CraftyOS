@@ -21,7 +21,6 @@ struct kmem_cache {
 struct kmem_cache *kmem_cache_create(const char *name, uint64_t object_size);
 void              *kmem_cache_alloc(struct kmem_cache *cache);
 void               kmem_cache_free(struct kmem_cache *cache, void *ptr);
-void               kmem_cache_debug_validate(struct kmem_cache *cache, const char *where);
 void               slab_dump_stats(void);
 
 #endif
