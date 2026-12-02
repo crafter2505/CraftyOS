@@ -186,24 +186,7 @@ CraftyOS is being developed with a focus on:
 - **Testing:** Validate implementations and investigate failures instead of assuming functionality works.
 - **Long-term scalability:** Build foundations that can support increasingly sophisticated operating-system features.
 
-## Roadmap
 
-The long-term development direction includes:
-
-- [✅] BIOS and UEFI boot support
-- [✅] Initial kernel infrastructure
-- [✅] Physical and virtual memory management foundations
-- [✅] Process and userspace execution foundations
-- [✅] Initial VFS and syscall infrastructure
-- [❌] Complete and stabilize virtual memory management
-- [❌] Strengthen process and thread management
-- [❌] Expand filesystem support
-- [❌] Improve device-driver infrastructure
-- [❌] Expand userspace utilities and libraries
-- [❌] Develop a graphical environment
-- [❌] Establish a broader native software ecosystem
-
-This roadmap represents the project's direction, not a guarantee of completion or a claim that every partially implemented subsystem is stable.
 
 ---
 
