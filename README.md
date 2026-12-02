@@ -1,5 +1,7 @@
 # CraftyOS
 
+**CraftyOS** is an independent, 64-bit x86-64 operating system written from scratch by **crafter2505(Md.Nasrullah)**.
+
 **An independent operating system project built from the ground up.**
 
 CraftyOS is an experimental x86-64 operating system developed with the long-term goal of building a capable, independent computing platform. The project focuses on understanding and implementing operating-system fundamentals, including boot processes, memory management, process execution, filesystems, system calls, and hardware interaction.
