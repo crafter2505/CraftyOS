@@ -11,6 +11,8 @@
 typedef uint64_t pid_t;
 #define PROCESS_NAME_LEN 16
 
+struct vm_area;
+
 struct process {
     pid_t       pid;
     char        name[PROCESS_NAME_LEN];
@@ -28,6 +30,7 @@ struct process {
     uint64_t    total_ticks;
     uid_t       uid;
     gid_t       gid;
+    struct vm_area *vmas;
 };
 
 #define FF_RAX     0

@@ -48,22 +48,22 @@ void test_vfs(void) {
 
     vfs_close(f);
 
-    struct inode *iham_home = vfs_lookup("/home/Iham", current_cred());
-    if (iham_home && (iham_home->mode & S_IFDIR) &&
-        iham_home->uid == 1000) {
-        if (ramfs_create(iham_home, "dynamic.txt", 0600, 1000, 1000) != 0) {
+    struct inode *crafty_home = vfs_lookup("/home/Crafty", current_cred());
+    if (crafty_home && (crafty_home->mode & S_IFDIR) &&
+        crafty_home->uid == 1000) {
+        if (ramfs_create(crafty_home, "dynamic.txt", 0600, 1000, 1000) != 0) {
             kprintf("  [4] FAIL: could not create a RAMFS file\n");
-            vfs_free_inode(iham_home);
+            vfs_free_inode(crafty_home);
             return;
         }
     } else {
-        kprintf("  [4] FAIL: /home/Iham was not initialized\n");
-        vfs_free_inode(iham_home);
+        kprintf("  [4] FAIL: /home/Crafty was not initialized\n");
+        vfs_free_inode(crafty_home);
         return;
     }
-    vfs_free_inode(iham_home);
+    vfs_free_inode(crafty_home);
 
-    f = vfs_open("/home/Iham/dynamic.txt", O_RDWR, 0, current_cred());
+    f = vfs_open("/home/Crafty/dynamic.txt", O_RDWR, 0, current_cred());
     static const char dynamic_text[] = "dynamic RAMFS";
     if (!f || vfs_write(f, dynamic_text, sizeof(dynamic_text)) !=
               (int)sizeof(dynamic_text)) {
@@ -73,7 +73,7 @@ void test_vfs(void) {
     }
     vfs_close(f);
 
-    f = vfs_open("/home/Iham/dynamic.txt", O_RDONLY, 0, current_cred());
+    f = vfs_open("/home/Crafty/dynamic.txt", O_RDONLY, 0, current_cred());
     for (int i = 0; i < 64; i++) buf[i] = 0;
     n = f ? vfs_read(f, buf, sizeof(buf) - 1) : -1;
     if (f) vfs_close(f);

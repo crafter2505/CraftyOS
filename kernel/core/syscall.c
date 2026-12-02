@@ -13,6 +13,10 @@
 #include "elf.h"
 #include "cred.h"
 #include <craftyos/fcntl.h>
+#include <craftyos/ioctl.h>
+#include <craftyos/termios.h>
+#include "vma.h"
+#include <craftyos/mman.h>
 
 #include <stddef.h>
 
@@ -146,26 +150,32 @@ static int copy_user_string(uint64_t user_ptr, char *kernel_buf,
 static int copy_to_user(uint64_t user_ptr, const void *kernel_buf,
                         uint64_t len) {
     if (!kernel_buf || len == 0) return -1;
-    if (user_ptr == 0) return -1;
-    if (user_ptr >= USER_SPACE_MAX) return -1;
+    if (user_ptr == 0 || user_ptr >= USER_SPACE_MAX) return -1;
+    if (len > USER_SPACE_MAX - user_ptr) return -1;
 
-    uint64_t current_page = user_ptr & ~0xFFFULL;
-    if (!vmm_is_user_accessible(current_page)) return -1;
+    uint64_t last_addr = user_ptr + len - 1;
+    uint64_t first_page = user_ptr & ~((uint64_t)VMM_PAGE_SIZE - 1);
+    uint64_t last_page = last_addr & ~((uint64_t)VMM_PAGE_SIZE - 1);
+
+    for (uint64_t page = first_page;; page += VMM_PAGE_SIZE) {
+        uint64_t flags = vmm_get_page_flags(page);
+
+        if (!vmm_is_user_accessible(page) ||
+            (flags & (VMM_USER | VMM_WRITABLE)) !=
+            (VMM_USER | VMM_WRITABLE)) {
+            return -1;
+        }
+
+        if (page == last_page) break;
+    }
 
     uint8_t *u = (uint8_t *)user_ptr;
     const uint8_t *k = (const uint8_t *)kernel_buf;
 
     for (uint64_t i = 0; i < len; i++) {
-        uint64_t addr = user_ptr + i;
-        uint64_t page = addr & ~0xFFFULL;
-
-        if (page != current_page) {
-            if (!vmm_is_user_accessible(page)) return -1;
-            current_page = page;
-        }
-
         u[i] = k[i];
     }
+
     return (int)len;
 }
 
@@ -267,6 +277,34 @@ static int64_t sys_close(int fd) {
     return fd_close(&p->fds, fd);
 }
 
+static int64_t sys_ioctl(int fd, uint64_t request, uint64_t arg_user) {
+    if (request != TCGETS && request != TCSETS) return -1;
+    if (!arg_user || !vmm_is_user_range(arg_user, sizeof(struct termios))) return -1;
+
+    struct process *p = process_current();
+    if (!p) return -1;
+
+    struct file *f = fd_get(&p->fds, fd);
+    if (!f) return -1;
+
+    struct termios settings;
+
+    if (request == TCSETS &&
+        copy_from_user(&settings, arg_user, sizeof(settings)) < 0) {
+        return -1;
+    }
+
+    int rc = vfs_ioctl(f, request, &settings);
+    if (rc < 0) return rc;
+
+    if (request == TCGETS &&
+        copy_to_user(arg_user, &settings, sizeof(settings)) < 0) {
+        return -1;
+    }
+
+    return 0;
+}
+
 static int64_t sys_read(int fd, uint64_t user_buf, uint64_t count) {
     if (user_buf == 0 || count == 0) return -1;
     if (!vmm_is_user_range(user_buf, count)) return -1;
@@ -284,10 +322,12 @@ static int64_t sys_read(int fd, uint64_t user_buf, uint64_t count) {
     int n = vfs_read(f, bounce, to_read);
     if (n > 0) {
         if (copy_to_user(user_buf, bounce, (uint64_t)n) < 0) {
+            for (uint64_t i = 0; i < to_read; i++) bounce[i] = 0;
             kfree(bounce);
             return -1;
         }
     }
+    for (uint64_t i = 0; i < to_read; i++) bounce[i] = 0;
     kfree(bounce);
     return n;
 }
@@ -300,6 +340,29 @@ static int64_t sys_lseek(int fd, int64_t offset, int whence) {
     if (!f) return -1;
 
     return (int64_t)vfs_seek(f, (uint64_t)offset, whence);
+}
+
+static int64_t sys_mmap(uint64_t addr, uint64_t length, uint64_t prot, uint64_t flags, int64_t fd, uint64_t offset) {
+    if (prot > 0xFFFFFFFFULL || flags > 0xFFFFFFFFULL) return -1;
+    if (fd != -1 || offset != 0) return -1;
+
+    struct process *process = process_current();
+    if (!process) return -1;
+
+    uint64_t mapped_addr = 0;
+    if (vma_mmap(process, addr, length, (uint32_t)prot,
+                 (uint32_t)flags, &mapped_addr) != 0) {
+        return -1;
+    }
+
+    return (int64_t)mapped_addr;
+}
+
+static int64_t sys_munmap(uint64_t addr, uint64_t length) {
+    struct process *process = process_current();
+    if (!process) return -1;
+
+    return vma_munmap(process, addr, length);
 }
 
 static int64_t sys_readdir(uint64_t path_user, int64_t index,
@@ -422,6 +485,11 @@ void syscall_handler(uint64_t sysno, struct syscall_regs *regs) {
         regs->rax = (uint64_t)ret;
         break;
     }
+    case SYS_ioctl: {
+        int64_t ret = sys_ioctl((int)regs->rdi, regs->rsi, regs->rdx);
+        regs->rax = (uint64_t)ret;
+        break;
+    }
     case SYS_read: {
         int64_t ret = sys_read((int)regs->rdi, regs->rsi, regs->rdx);
         regs->rax = (uint64_t)ret;
@@ -491,7 +559,18 @@ void syscall_handler(uint64_t sysno, struct syscall_regs *regs) {
         }
         regs->rax = 0;
         break;
-    }    
+    }
+    case SYS_mmap: {
+        int64_t ret = sys_mmap(regs->rdi, regs->rsi, regs->rdx,
+                               regs->r10, (int64_t)regs->r8, regs->r9);
+        regs->rax = (uint64_t)ret;
+        break;
+    }
+    case SYS_munmap: {
+        int64_t ret = sys_munmap(regs->rdi, regs->rsi);
+        regs->rax = (uint64_t)ret;
+        break;
+    }
 
     default:
         kprintf("  [syscall] unknown syscall %d\n", sysno);

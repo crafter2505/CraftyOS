@@ -44,7 +44,7 @@ static struct user *make_user(uid_t uid, gid_t gid,
 void user_init_subsystem(void) {
 
     make_user(0,    0,    "root", "crafty", "/root",     "/mnt/efi/boot/sh", 1);
-    make_user(1000, 1000, "Iham", "Iham", "/home/Iham", "/mnt/efi/boot/sh", 0);
+    make_user(1000, 1000, "Crafty", "Crafty", "/home/Crafty", "/mnt/efi/boot/sh", 0);
 
     current_user = 0;
 

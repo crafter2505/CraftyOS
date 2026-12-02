@@ -5,29 +5,21 @@ global _user_fault_program_start
 global _user_fault_program_end
 
 _user_fault_program_start:
-    mov rax, 1
-    mov rdi, 1
-    lea rsi, [rel msg1]
-    mov rdx, msg1_len
-    syscall
+    ; Copy a small exit program onto the writable, NX stack.
+    lea rsi, [rel payload]
+    lea rdi, [rsp - 16]
+    mov rcx, payload_len
+    rep movsb
 
-    mov rax, 0xDEADBEEF0000
-    mov qword [rax], 42
+    ; Attempt to execute the stack copy.
+    lea rax, [rsp - 16]
+    jmp rax
 
-    mov rax, 1
-    mov rdi, 1
-    lea rsi, [rel msg2]
-    mov rdx, msg2_len
-    syscall
-
-    mov rax, 0
-    xor rdi, rdi
-    syscall
-
-msg1: db "user program started (about to fault)", 10
-msg1_len equ $ - msg1
-
-msg2: db "user program survived the fault (BUG!!!!!!)", 10
-msg2_len equ $ - msg2
+payload:
+    db 0xB8, 0x00, 0x00, 0x00, 0x00  ; mov eax, 0 (SYS_exit)
+    db 0x31, 0xFF                    ; xor edi, edi
+    db 0x0F, 0x05                    ; syscall
+    db 0x0F, 0x0B                    ; ud2 if syscall unexpectedly returns
+payload_len equ $ - payload
 
 _user_fault_program_end:

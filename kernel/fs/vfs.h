@@ -43,6 +43,7 @@ struct file_operations {
     int (*write)(struct file *f, const void *buf, uint64_t count);
     uint64_t (*seek)(struct file *f, uint64_t offset, int whence);
     int (*close)(struct file *f);
+    int (*ioctl)(struct file *f, uint64_t request, void *arg);
 };
 
 struct iattr {
@@ -123,6 +124,7 @@ int vfs_mkdir(const char *path, uint32_t mode, struct cred *cred);
 int vfs_unlink(const char *path, struct cred *cred);
 int vfs_read(struct file *f, void *buf, uint64_t count);
 int vfs_write(struct file *f, const void *buf, uint64_t count);
+int vfs_ioctl(struct file *f, uint64_t request, void *arg);
 int vfs_close(struct file *f);
 uint64_t vfs_seek(struct file *f, uint64_t offset, int whence);
 int vfs_readdir(struct inode *dir, uint64_t index,  char *out_name, uint64_t name_len, struct cred *cred);

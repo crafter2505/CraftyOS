@@ -14,17 +14,20 @@ user_file_program_start:
     js .fail
     mov r12, rax                ; r12 = fd
 
+    ; Reserve a writable buffer on the user stack.
+    sub rsp, 16
+
     ; read(fd, buffer, 4)
     mov rax, 9                  ; SYS_read
     mov rdi, r12
-    lea rsi, [rel buffer]
+    lea rsi, [rsp]
     mov rdx, 4
     syscall
     cmp rax, 4
     jne .fail_close
 
     ; Verify ELF magic { 0x7F, 'E', 'L', 'F' }
-    lea rsi, [rel buffer]
+    lea rsi, [rsp]
     cmp byte [rsi + 0], 0x7F
     jne .fail_close
     cmp byte [rsi + 1], 'E'
@@ -32,6 +35,15 @@ user_file_program_start:
     cmp byte [rsi + 2], 'L'
     jne .fail_close
     cmp byte [rsi + 3], 'F'
+    jne .fail_close
+
+    ; A read into the read-only code page must fail safely.
+    mov rax, 9                  ; SYS_read
+    mov rdi, r12
+    lea rsi, [rel path]
+    mov rdx, 4
+    syscall
+    cmp rax, -1
     jne .fail_close
 
     ; lseek(fd, 0, SEEK_SET) -- rewind (test lseek)
@@ -64,7 +76,6 @@ user_file_program_start:
     syscall
     ud2
 
-path:   db "/mnt/efi/boot/kernel.elf", 0
-buffer: times 8 db 0
+path: db "/mnt/efi/boot/kernel.elf", 0
 
 user_file_program_end:

@@ -11,6 +11,7 @@
 #define VMM_WRITE_THROUGH (1ULL << 3)
 #define VMM_CACHE_DISABLE (1ULL << 4)
 #define VMM_HUGE        (1ULL << 7)
+#define VMM_NX          (1ULL << 63)
 
 #define VMM_KERNEL_RW   (VMM_PRESENT | VMM_WRITABLE)
 #define VMM_KERNEL_RO   (VMM_PRESENT)
@@ -19,9 +20,11 @@
 #define USER_SPACE_MAX  0x0000800000000000ULL
 
 void vmm_init(void);
+int vmm_nx_enabled(void);
 
 int vmm_map(uint64_t virt, uint64_t phys, uint64_t flags);
 int vmm_map_user(uint64_t virt, uint64_t phys, uint64_t flags);
+uint64_t vmm_get_page_flags(uint64_t virt);
 int vmm_is_user_accessible(uint64_t virt);
 int vmm_is_user_range(uint64_t ptr, uint64_t len);
 

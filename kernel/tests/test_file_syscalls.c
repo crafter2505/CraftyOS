@@ -42,7 +42,7 @@ void test_file_syscalls(void) {
     }
 
     if (file_test_done && file_test_status == 0) {
-        kprintf("  PASS: user opened, read ELF magic, and closed\n");
+        kprintf("  PASS: read ELF magic; rejected read-only target; closed\n");
     } else {
         kprintf("  FAIL: exit status %d\n", (uint64_t)file_test_status);
     }

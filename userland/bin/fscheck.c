@@ -45,8 +45,8 @@ int main(int argc, char **argv) {
     (void)argc;
     (void)argv;
 
-    char dir[64] = "/home/Iham/fscheck-";
-    char file[96] = "/home/Iham/fscheck-";
+    char dir[64] = "/home/Crafty/fscheck-";
+    char file[96] = "/home/Crafty/fscheck-";
     char data[16];
 
     unsigned int pid = (unsigned int)getpid();

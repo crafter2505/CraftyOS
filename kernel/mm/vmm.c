@@ -3,6 +3,7 @@
 #include "pmm.h"
 #include "kprintf.h"
 #include "memory_map.h"
+#include "io.h"
 
 #define PML4_INDEX(v)   (((v) >> 39) & 0x1FF)
 #define PDPT_INDEX(v)   (((v) >> 30) & 0x1FF)
@@ -11,6 +12,33 @@
 
 static uint64_t current_pml4_phys = 0x10000;
 static uint64_t kernel_pml4_phys = 0x10000;
+
+#define IA32_EFER 0xC0000080
+#define EFER_NXE  (1ULL << 11)
+
+static int nx_enabled = 0;
+
+static int cpu_has_nx(void) {
+    uint32_t eax, ebx, ecx, edx;
+
+    __asm__ volatile ("cpuid"
+                      : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
+                      : "a"(0x80000000U), "c"(0));
+
+    if (eax < 0x80000001U) return 0;
+
+    __asm__ volatile ("cpuid"
+                      : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
+                      : "a"(0x80000001U), "c"(0));
+
+    (void)ebx;
+    (void)ecx;
+    return (edx & (1U << 20)) != 0;
+}
+
+int vmm_nx_enabled(void) {
+    return nx_enabled;
+}
 
 static inline uint64_t *phys_to_ptr(uint64_t phys) {
     return (uint64_t *)(DIRECT_MAP_BASE + phys);
@@ -86,6 +114,16 @@ void vmm_init(void) {
     struct boot_info *boot_info = memory_map_get_boot_info();
     current_pml4_phys = boot_info ? boot_info->pml4_phys : 0x10000;
     kernel_pml4_phys = current_pml4_phys;
+
+    if (cpu_has_nx()) {
+        uint64_t efer = rdmsr(IA32_EFER);
+        wrmsr(IA32_EFER, efer | EFER_NXE);
+        nx_enabled = 1;
+        kprintf("  VMM: NX page protection enabled\n");
+    } else {
+        kprintf("  VMM: NX unavailable; execute protection disabled\n");
+    }
+
     kprintf("  VMM: PML4 phys 0x%x virt 0x%x\n",
             current_pml4_phys,
             (uint64_t)get_current_pml4_ptr());
@@ -94,6 +132,7 @@ void vmm_init(void) {
 int vmm_map(uint64_t virt, uint64_t phys, uint64_t flags) {
     if ((virt & (VMM_PAGE_SIZE - 1)) != 0) return -1;
     if ((phys & (VMM_PAGE_SIZE - 1)) != 0) return -1;
+    if ((flags & VMM_NX) && !nx_enabled) return -1;
 
     int user = (flags & VMM_USER) ? 1 : 0;
     uint64_t *entry = pt_walk(virt, 1, user);
@@ -158,6 +197,12 @@ void vmm_invlpg(uint64_t virt) {
 
 int vmm_map_user(uint64_t virt, uint64_t phys, uint64_t flags) {
     return vmm_map(virt, phys, flags | VMM_USER);
+}
+
+uint64_t vmm_get_page_flags(uint64_t virt) {
+    uint64_t *entry = pt_walk(virt, 0, 0);
+    if (!entry || !(*entry & VMM_PRESENT)) return 0;
+    return *entry & (VMM_WRITABLE | VMM_USER | VMM_NX);
 }
 
 int vmm_is_user_accessible(uint64_t virt) {

@@ -43,7 +43,7 @@ USER_CFLAGS := -nostdlib -static -nostartfiles -ffreestanding -fno-pic \
                -mno-red-zone -mcmodel=large \
                -Wl,-T,userland/lib/user.ld -Wl,-e,_start \
                -Wl,-z,max-page-size=0x1000 \
-               -Wl,-z,noseparate-code \
+               -Wl,-z,separate-code \
                -Wl,--build-id=none \
                -Iinclude/uapi -Iuserland/lib
 

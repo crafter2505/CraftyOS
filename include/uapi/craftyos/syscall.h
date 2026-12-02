@@ -24,5 +24,8 @@
 #define SYS_unlink        19
 #define SYS_chmod         20
 #define SYS_chown         21
+#define SYS_ioctl         22
+#define SYS_mmap          23
+#define SYS_munmap        24
 
 #endif

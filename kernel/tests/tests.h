@@ -27,6 +27,7 @@ void test_fat32(void);
 void test_file_syscalls(void);
 void test_wait(void);
 void test_vfs_setattr(void);
+void test_vma(void);
 
 void run_all_tests(void);
 

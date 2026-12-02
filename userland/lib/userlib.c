@@ -47,6 +47,20 @@ long syscall4(long n, long a, long b, long c, long d) {
     return ret;
 }
 
+long syscall6(long n, long a, long b, long c, long d, long e, long f) {
+    long ret;
+    register long r10_value __asm__("r10") = d;
+    register long r8_value __asm__("r8") = e;
+    register long r9_value __asm__("r9") = f;
+
+    __asm__ volatile ("syscall"
+                      : "=a"(ret)
+                      : "a"(n), "D"(a), "S"(b), "d"(c),
+                        "r"(r10_value), "r"(r8_value), "r"(r9_value)
+                      : "rcx", "r11", "memory");
+    return ret;
+}
+
 void _exit(int status) {
     syscall1(SYS_exit, status);
     for (;;);
@@ -73,6 +87,14 @@ int open(const char *path, int flags, ...) {
     return (int)syscall3(SYS_open, (long)path, flags, mode);
 }
 
+void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset) {
+    return (void *)syscall6(SYS_mmap, (long)addr, (long)length, prot, flags, fd, offset);
+}
+
+int munmap(void *addr, size_t length) {
+    return (int)syscall2(SYS_munmap, (long)addr, (long)length);
+}
+
 int mkdir(const char *path, mode_t mode) {
     return (int)syscall2(SYS_mkdir, (long)path, mode);
 }
@@ -91,6 +113,10 @@ int chown(const char *path, uid_t owner, gid_t group) {
 
 int close(int fd) {
     return (int)syscall1(SYS_close, fd);
+}
+
+int ioctl(int fd, unsigned long request, void *arg) {
+    return (int)syscall3(SYS_ioctl, fd, (long)request, (long)arg);
 }
 
 off_t lseek(int fd, off_t offset, int whence) {

@@ -17,6 +17,7 @@ void run_all_tests(void) {
     test_wake_order();
     test_syscall();
     test_userspace_mem();
+    test_vma();
     test_ring3();
     test_user_fault();
     test_isolation();

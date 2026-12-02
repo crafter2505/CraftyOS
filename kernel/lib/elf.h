@@ -17,6 +17,10 @@ struct file;
 #define PT_LOAD     1
 #define PT_INTERP   3
 
+#define ELF_PF_X    0x1
+#define ELF_PF_W    0x2
+#define ELF_PF_R    0x4
+
 typedef struct {
     uint8_t  e_ident[16];
     uint16_t e_type;

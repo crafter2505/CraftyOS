@@ -4,7 +4,7 @@
 #include "vfs.h"
 
 static const char *root_probe_path = "/root/.vfs_lookup_probe";
-static const char *home_probe_path = "/home/Iham/.vfs_lookup_probe";
+static const char *home_probe_path = "/home/Crafty/.vfs_lookup_probe";
 
 static void init_test_cred(struct cred *cred, uid_t uid, gid_t gid) {
     cred_init_kernel(cred);
@@ -37,11 +37,11 @@ void test_vfs_permissions(void) {
     kprintf("\n=== VFS path permission test ===\n");
 
     struct cred root_cred;
-    struct cred iham_cred;
+    struct cred crafty_cred;
     struct cred other_cred;
 
     init_test_cred(&root_cred, 0, 0);
-    init_test_cred(&iham_cred, 1000, 1000);
+    init_test_cred(&crafty_cred, 1000, 1000);
     init_test_cred(&other_cred, 100, 100);
 
     int passed = 1;
@@ -55,7 +55,7 @@ void test_vfs_permissions(void) {
     }
     root_probe_created = 1;
 
-    if (create_probe(home_probe_path, &iham_cred) != 0) {
+    if (create_probe(home_probe_path, &crafty_cred) != 0) {
         kprintf("  [FAIL] could not create home path probe\n");
         passed = 0;
         goto cleanup;
@@ -65,14 +65,14 @@ void test_vfs_permissions(void) {
     if (!check_lookup(root_probe_path, &root_cred, 1,
                       "root resolves a file beneath /root")) passed = 0;
 
-    if (!check_lookup(root_probe_path, &iham_cred, 0,
+    if (!check_lookup(root_probe_path, &crafty_cred, 0,
                       "uid 1000 cannot traverse /root")) passed = 0;
 
-    if (!check_lookup(home_probe_path, &iham_cred, 1,
-                      "uid 1000 resolves a file beneath /home/Iham")) passed = 0;
+    if (!check_lookup(home_probe_path, &crafty_cred, 1,
+                      "uid 1000 resolves a file beneath /home/Crafty")) passed = 0;
 
     if (!check_lookup(home_probe_path, &other_cred, 0,
-                      "uid 100 cannot traverse /home/Iham")) passed = 0;
+                      "uid 100 cannot traverse /home/Crafty")) passed = 0;
 
     if (!check_lookup("/etc/version", &other_cred, 1,
                       "uid 100 can traverse the public /etc path")) passed = 0;
@@ -104,7 +104,7 @@ cleanup:
 }
 
 static const char *open_probe_path = "/etc/.vfs_open_probe";
-static const char *readdir_probe_path = "/home/Iham/.vfs_readdir_probe";
+static const char *readdir_probe_path = "/home/Crafty/.vfs_readdir_probe";
 static const char open_probe_contents[] = "permission probe";
 
 static int create_access_probe(const char *path, struct cred *cred, int *created) {
@@ -179,11 +179,11 @@ void test_vfs_open_readdir(void) {
     kprintf("\n=== VFS open/readdir permission test ===\n");
 
     struct cred root_cred;
-    struct cred iham_cred;
+    struct cred crafty_cred;
     struct cred other_cred;
 
     init_test_cred(&root_cred, 0, 0);
-    init_test_cred(&iham_cred, 1000, 1000);
+    init_test_cred(&crafty_cred, 1000, 1000);
     init_test_cred(&other_cred, 100, 100);
 
     int passed = 1;
@@ -196,8 +196,8 @@ void test_vfs_open_readdir(void) {
         goto cleanup;
     }
 
-    if (create_access_probe(readdir_probe_path, &iham_cred, &readdir_probe_created) != 0) {
-        kprintf("  [FAIL] could not create /home/Iham readdir probe\n");
+    if (create_access_probe(readdir_probe_path, &crafty_cred, &readdir_probe_created) != 0) {
+        kprintf("  [FAIL] could not create /home/Crafty readdir probe\n");
         passed = 0;
         goto cleanup;
     }
@@ -228,11 +228,11 @@ void test_vfs_open_readdir(void) {
     if (!check_open("/etc/version", O_RDONLY, 0, 0,
                     "open rejects a NULL credential")) passed = 0;
 
-    if (!check_readdir("/home/Iham", &root_cred, &iham_cred, 1,
+    if (!check_readdir("/home/Crafty", &root_cred, &crafty_cred, 1,
                        "uid 1000 can read entries in their home directory")) passed = 0;
 
-    if (!check_readdir("/home/Iham", &root_cred, &other_cred, -1,
-                       "uid 100 cannot read entries in /home/Iham")) passed = 0;
+    if (!check_readdir("/home/Crafty", &root_cred, &other_cred, -1,
+                       "uid 100 cannot read entries in /home/Crafty")) passed = 0;
 
     if (!check_readdir("/root", &root_cred, &root_cred, 0,
                        "root gets EOF for the empty /root directory")) passed = 0;
@@ -245,7 +245,7 @@ void test_vfs_open_readdir(void) {
 
 cleanup:
     if (readdir_probe_created && vfs_unlink(readdir_probe_path, &root_cred) != 0) {
-        kprintf("  [FAIL] could not remove /home/Iham readdir probe\n");
+        kprintf("  [FAIL] could not remove /home/Crafty readdir probe\n");
         passed = 0;
     }
 
@@ -285,13 +285,13 @@ void test_vfs_setattr(void) {
     kprintf("\n=== VFS chmod/chown test ===\n");
 
     struct cred root_cred;
-    struct cred iham_cred;
+    struct cred crafty_cred;
     struct cred other_cred;
 
     init_test_cred(&root_cred, 0, 0);
-    init_test_cred(&iham_cred, 1000, 1000);
+    init_test_cred(&crafty_cred, 1000, 1000);
     init_test_cred(&other_cred, 100, 100);
-    iham_cred.egid = 2000;
+    crafty_cred.egid = 2000;
 
     int passed = 1;
     int probe_created = 0;
@@ -328,7 +328,7 @@ void test_vfs_setattr(void) {
         kprintf("  [PASS] chmod rejects unsupported special bits\n");
     }
 
-    if (vfs_chmod(setattr_probe_path, 0600, &iham_cred) == 0) {
+    if (vfs_chmod(setattr_probe_path, 0600, &crafty_cred) == 0) {
         kprintf("  [FAIL] non-owner chmod unexpectedly succeeded\n");
         passed = 0;
     } else {
@@ -343,7 +343,7 @@ void test_vfs_setattr(void) {
     if (!check_setattr_stat(&root_cred, 0640, 1000, 1000,
                             "root chown metadata persists after a fresh lookup")) passed = 0;
 
-    if (vfs_chown(setattr_probe_path, (uid_t)-1, 2000, &iham_cred) != 0) {
+    if (vfs_chown(setattr_probe_path, (uid_t)-1, 2000, &crafty_cred) != 0) {
         kprintf("  [FAIL] owner could not change group to effective GID\n");
         passed = 0;
     } else if (!check_setattr_stat(&root_cred, 0640, 1000, 2000,
@@ -351,14 +351,14 @@ void test_vfs_setattr(void) {
         passed = 0;
     }
 
-    if (vfs_chown(setattr_probe_path, (uid_t)-1, 3000, &iham_cred) == 0) {
+    if (vfs_chown(setattr_probe_path, (uid_t)-1, 3000, &crafty_cred) == 0) {
         kprintf("  [FAIL] owner changed group to a non-effective GID\n");
         passed = 0;
     } else {
         kprintf("  [PASS] owner cannot change to a different group\n");
     }
 
-    if (vfs_chown(setattr_probe_path, 1000, (gid_t)-1, &iham_cred) == 0) {
+    if (vfs_chown(setattr_probe_path, 1000, (gid_t)-1, &crafty_cred) == 0) {
         kprintf("  [FAIL] non-root chown unexpectedly accepted a UID\n");
         passed = 0;
     } else {
@@ -372,14 +372,14 @@ void test_vfs_setattr(void) {
         kprintf("  [PASS] non-owner cannot change the file GID\n");
     }
 
-    if (vfs_chown(setattr_probe_path, (uid_t)-1, (gid_t)-1, &iham_cred) != 0) {
+    if (vfs_chown(setattr_probe_path, (uid_t)-1, (gid_t)-1, &crafty_cred) != 0) {
         kprintf("  [FAIL] owner no-op chown failed\n");
         passed = 0;
     } else {
         kprintf("  [PASS] owner can request an unchanged ownership\n");
     }
 
-    if (vfs_chmod(setattr_probe_path, 0600, &iham_cred) != 0) {
+    if (vfs_chmod(setattr_probe_path, 0600, &crafty_cred) != 0) {
         kprintf("  [FAIL] file owner chmod failed\n");
         passed = 0;
     } else if (!check_setattr_stat(&root_cred, 0600, 1000, 2000,

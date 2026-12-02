@@ -32,7 +32,7 @@ int userspace_run_program(const void *prog_start, uint64_t prog_size) {
         return -1;
     }
 
-    int rv = vmm_map_user(USER_CODE_BASE, code_phys, VMM_WRITABLE);
+    int rv = vmm_map_user(USER_CODE_BASE, code_phys, 0);
     if (rv != 0) {
         kprintf("  [user] FAIL: vmm_map_user(code)\n");
         pmm_free_page((void *)code_phys);
@@ -65,8 +65,10 @@ int userspace_run_program(const void *prog_start, uint64_t prog_size) {
     }
 
     for (uint64_t i = 0; i < stack_page_count; i++) {
+        uint64_t stack_flags = VMM_WRITABLE;
+        if (vmm_nx_enabled()) stack_flags |= VMM_NX;
         rv = vmm_map_user(stack_base + i * VMM_PAGE_SIZE,
-                          stack_phys[i], VMM_WRITABLE);
+                          stack_phys[i], stack_flags);
         if (rv != 0) {
             kprintf("  [user] FAIL: vmm_map_user(stack)\n");
             for (uint64_t j = 0; j < i; j++) {

@@ -391,6 +391,12 @@ int vfs_write(struct file *f, const void *buf, uint64_t count) {
     return f->inode->f_op->write(f, buf, count);
 }
 
+int vfs_ioctl(struct file *f, uint64_t request, void *arg) {
+    if (!f || !f->inode) return -1;
+    if (!f->inode->f_op || !f->inode->f_op->ioctl) return -1;
+    return f->inode->f_op->ioctl(f, request, arg);
+}
+
 int vfs_close(struct file *f) {
     if (!f) return -1;
     if (f->inode) {

@@ -1,0 +1,7 @@
+#ifndef CRAFTYOS_UAPI_IOCTL_H
+#define CRAFTYOS_UAPI_IOCTL_H
+
+#define TCGETS 0x5401U
+#define TCSETS 0x5402U
+
+#endif

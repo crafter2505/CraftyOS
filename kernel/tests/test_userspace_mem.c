@@ -16,7 +16,9 @@ void test_userspace_mem(void) {
         return;
     }
 
-    int rv = vmm_map_user(USER_TEST_VIRT, phys, VMM_WRITABLE);
+    uint64_t test_flags = VMM_WRITABLE;
+    if (vmm_nx_enabled()) test_flags |= VMM_NX;
+    int rv = vmm_map_user(USER_TEST_VIRT, phys, test_flags);
     if (rv != 0) {
         kprintf("  [2] FAIL: vmm_map_user returned %d\n", (uint64_t)rv);
         pmm_free_page((void *)phys);

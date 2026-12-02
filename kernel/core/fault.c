@@ -112,9 +112,8 @@ void fault_report(uint64_t int_no, uint64_t err_code, struct registers *regs)
 }
 
 void user_fault_handler(uint64_t int_no, uint64_t err_code, struct registers *regs) {
-
-    kprintf("\n  FAULT-DBG: cr3=0x%x rip=0x%x rsp=0x%x\n",
-            fault_read_cr3(), regs->rip, regs->rsp);
+    struct thread *t = thread_current();
+    uint64_t fault_addr = int_no == 14 ? fault_read_cr2() : 0;
 
     terminal_set_color(VGA_LIGHT_RED, VGA_BLACK);
     kprintf("\n[USER FAULT] ");
@@ -135,20 +134,22 @@ void user_fault_handler(uint64_t int_no, uint64_t err_code, struct registers *re
     kprintf("  Error:  0x%x\n", err_code);
 
     if (int_no == 14) {
-        uint64_t cr2;
-        __asm__ volatile ("mov %%cr2, %0" : "=r"(cr2));
-        kprintf("  CR2:    0x%x  (faulting address)\n", cr2);
-
-        kprintf("  Details: %s, %s, %s\n",
+        kprintf("  CR2:    0x%x  (faulting address)\n", fault_addr);
+        kprintf("  Details: %s, %s, %s, %s\n",
             (err_code & 0x1) ? "protection" : "not-present",
             (err_code & 0x2) ? "write" : "read",
-            (err_code & 0x4) ? "user" : "supervisor");
+            (err_code & 0x4) ? "user" : "supervisor",
+            (err_code & 0x10) ? "instruction fetch" : "data access");
     }
 
-    struct thread *t = thread_current();
     if (t) {
+        t->last_user_fault_vector = int_no;
+        t->last_user_fault_error = err_code;
+        t->last_user_fault_addr = fault_addr;
+        t->last_user_fault_rip = regs->rip;
+
         kprintf("  Terminating thread '%s' (id=%d)\n",
-            t->name, (uint64_t)t->id);
+                t->name, (uint64_t)t->id);
         t->state = THREAD_TERMINATED;
         sched_unlink_current();
     }

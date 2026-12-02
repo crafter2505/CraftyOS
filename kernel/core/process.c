@@ -13,6 +13,8 @@
 #include "elf.h"
 #include "user.h"
 #include "cred.h"
+#include "vma.h"
+#include <craftyos/mman.h>
 
 #include <stddef.h>
 
@@ -48,6 +50,7 @@ static void process_unlink_and_free(struct process *p) {
         while (prev && prev->next != p) prev = prev->next;
         if (prev) prev->next = p->next;
     }
+    vma_destroy_all(p);
     kfree(p);
 }
 
@@ -295,49 +298,58 @@ struct process *process_fork(struct syscall_regs *regs) {
     }
 
 #define FORK_MAX_USER_PAGES 16
-    struct { uint64_t virt; uint64_t parent_phys; uint64_t child_phys; }
+    struct { uint64_t virt; uint64_t parent_phys; uint64_t child_phys; uint64_t flags; }
         pages[FORK_MAX_USER_PAGES];
     int npages = 0;
 
-    for (uint64_t va = USER_CODE_BASE; va < USER_STACK_TOP; va += VMM_PAGE_SIZE) {
-        uint64_t phys = vmm_translate(va);
-        if (phys == 0) continue;
-        if (npages >= FORK_MAX_USER_PAGES) break;
-        pages[npages].virt        = va;
-        pages[npages].parent_phys = phys & 0x000FFFFFFFFFF000ULL;
-        pages[npages].child_phys  = 0;
-        npages++;
-    }
+    if (!parent->vmas) {
+        for (uint64_t va = USER_CODE_BASE; va < USER_STACK_TOP; va += VMM_PAGE_SIZE) {
+            uint64_t phys = vmm_translate(va);
+            if (phys == 0) continue;
+            if (npages >= FORK_MAX_USER_PAGES) break;
+            pages[npages].virt        = va;
+            pages[npages].parent_phys = phys & 0x000FFFFFFFFFF000ULL;
+            pages[npages].child_phys  = 0;
+            pages[npages].flags       = vmm_get_page_flags(va);
+            npages++;
+        }
 
-    if (npages == 0) {
-        kprintf("  FORK: parent has no user pages\n");
-        process_free_address_space(child->pml4_phys);
-        process_unlink_and_free(child);
-        return 0;
-    }
-
-    for (int k = 0; k < npages; k++) {
-        uint64_t new_phys = (uint64_t)pmm_alloc_page();
-        if (!new_phys) {
-            kprintf("  FORK: page alloc failed\n");
-            for (int j = 0; j < k; j++) pmm_free_page((void *)pages[j].child_phys);
+        if (npages == 0) {
+            kprintf("  FORK: parent has no user pages\n");
             process_free_address_space(child->pml4_phys);
             process_unlink_and_free(child);
             return 0;
         }
-        pages[k].child_phys = new_phys;
 
-        uint8_t *src = (uint8_t *)(DIRECT_MAP_BASE + pages[k].parent_phys);
-        uint8_t *dst = (uint8_t *)(DIRECT_MAP_BASE + new_phys);
-        for (int b = 0; b < VMM_PAGE_SIZE; b++) dst[b] = src[b];
-    }
+        for (int k = 0; k < npages; k++) {
+            uint64_t new_phys = (uint64_t)pmm_alloc_page();
+            if (!new_phys) {
+                kprintf("  FORK: page alloc failed\n");
+                for (int j = 0; j < k; j++) pmm_free_page((void *)pages[j].child_phys);
+                process_free_address_space(child->pml4_phys);
+                process_unlink_and_free(child);
+                return 0;
+            }
+            pages[k].child_phys = new_phys;
 
-    uint64_t saved_pml4 = vmm_get_current_pml4();
-    vmm_switch_address_space(child->pml4_phys);
-    for (int k = 0; k < npages; k++) {
-        vmm_map_user(pages[k].virt, pages[k].child_phys, VMM_WRITABLE);
+            uint8_t *src = (uint8_t *)(DIRECT_MAP_BASE + pages[k].parent_phys);
+            uint8_t *dst = (uint8_t *)(DIRECT_MAP_BASE + new_phys);
+            for (int b = 0; b < VMM_PAGE_SIZE; b++) dst[b] = src[b];
+        }
+
+        uint64_t saved_pml4 = vmm_get_current_pml4();
+        vmm_switch_address_space(child->pml4_phys);
+        for (int k = 0; k < npages; k++) {
+            vmm_map_user(pages[k].virt, pages[k].child_phys,
+                         pages[k].flags & (VMM_WRITABLE | VMM_NX));
+        }
+        vmm_switch_address_space(saved_pml4);
+    } else if (vma_clone_all(parent, child) != 0) {
+        kprintf("  FORK: VMA clone failed\n");
+        process_free_address_space(child->pml4_phys);
+        process_unlink_and_free(child);
+        return 0;
     }
-    vmm_switch_address_space(saved_pml4);
 
     struct thread *t = thread_create(child->name, 0, 0);
     if (!t) {
@@ -390,6 +402,7 @@ struct process *process_fork(struct syscall_regs *regs) {
 static void free_user_pages(struct process *p) {
     uint64_t saved = vmm_get_current_pml4();
     vmm_switch_address_space(p->pml4_phys);
+    vma_unmap_all(p);
     for (uint64_t va = USER_CODE_BASE; va < USER_STACK_TOP; va += VMM_PAGE_SIZE) {
         uint64_t phys = vmm_translate(va);
         if (phys == 0) continue;
@@ -446,11 +459,18 @@ void process_exec(const char *path, const char *const argv[]) {
         if (!phys) process_exit(127);
         uint8_t *kva = (uint8_t *)(DIRECT_MAP_BASE + phys);
         for (int b = 0; b < (int)VMM_PAGE_SIZE; b++) kva[b] = 0;
+        uint64_t stack_flags = VMM_WRITABLE;
+        if (vmm_nx_enabled()) stack_flags |= VMM_NX;
         if (vmm_map_user(stack_base + i * VMM_PAGE_SIZE, phys,
-                          VMM_WRITABLE) != 0) {
+                          stack_flags) != 0) {
             pmm_free_page((void *)phys);
             process_exit(127);
         }
+    }
+
+    if (vma_register_region(p, stack_base, stack_pages * VMM_PAGE_SIZE,
+                            PROT_READ | PROT_WRITE, VMA_STACK) != 0) {
+        process_exit(127);
     }
 
     int argc = 0;

@@ -5,6 +5,9 @@
 #include "address_space.h"
 #include "userspace.h"
 #include "kprintf.h"
+#include "process.h"
+#include "vma.h"
+#include <craftyos/mman.h>
 
 #define PAGE_SIZE 4096ULL
 
@@ -36,11 +39,23 @@ static int validate_phdr(const Elf64_Phdr *ph, uint64_t file_size) {
     return 0;
 }
 
+static int register_elf_vma(struct process *process, const Elf64_Phdr *ph, uint64_t start, uint64_t length) {
+    uint32_t prot = 0;
+    if (ph->p_flags & ELF_PF_R) prot |= PROT_READ;
+    if (ph->p_flags & ELF_PF_W) prot |= PROT_WRITE;
+    if (ph->p_flags & ELF_PF_X) prot |= PROT_EXEC;
+
+    return vma_register_region(process, start, length, prot, VMA_ELF);
+}
+
 int elf_load_user(struct file *f, uint64_t *entry_out) {
     if (!f || !entry_out) {
         kprintf("  ELF: null args\n");
         return -1;
     }
+
+    struct process *process = process_current();
+    if (!process) return -1;
 
     struct vfs_stat st;
     if (vfs_fstat(f, &st) != 0) {
@@ -133,7 +148,11 @@ int elf_load_user(struct file *f, uint64_t *entry_out) {
             uint8_t *kva = (uint8_t *)(DIRECT_MAP_BASE + phys);
             for (int b = 0; b < (int)PAGE_SIZE; b++) kva[b] = 0;
 
-            if (vmm_map_user(va, phys, VMM_WRITABLE) != 0) {
+            uint64_t map_flags = 0;
+            if (ph->p_flags & ELF_PF_W) map_flags |= VMM_WRITABLE;
+            if (!(ph->p_flags & ELF_PF_X) && vmm_nx_enabled()) map_flags |= VMM_NX;
+
+            if (vmm_map_user(va, phys, map_flags) != 0) {
                 kprintf("  ELF: vmm_map_user failed at 0x%x\n", va);
                 pmm_free_page((void *)phys);
                 return -1;
@@ -141,7 +160,14 @@ int elf_load_user(struct file *f, uint64_t *entry_out) {
             phys_addrs[p] = phys;
         }
 
-        if (ph->p_filesz == 0) continue;
+        if (ph->p_filesz == 0) {
+            if (register_elf_vma(process, ph, va_start,
+                                 nr_pages * PAGE_SIZE) != 0) {
+                kprintf("  ELF: VMA registration failed at 0x%x\n", va_start);
+                return -1;
+            }
+            continue;
+        }
 
         if (vfs_seek(f, ph->p_offset, SEEK_SET) != ph->p_offset) {
             kprintf("  ELF: seek p_offset failed (wanted 0x%x)\n", ph->p_offset);
@@ -167,6 +193,12 @@ int elf_load_user(struct file *f, uint64_t *entry_out) {
 
             written   += chunk;
             remaining -= chunk;
+        }
+
+        if (register_elf_vma(process, ph, va_start,
+                             nr_pages * PAGE_SIZE) != 0) {
+            kprintf("  ELF: VMA registration failed at 0x%x\n", va_start);
+            return -1;
         }
     }
 

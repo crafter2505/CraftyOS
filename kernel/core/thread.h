@@ -68,6 +68,10 @@ struct thread {
     uint64_t wake_at_tick;
 
     struct cred cred;
+    uint64_t last_user_fault_vector;
+    uint64_t last_user_fault_error;
+    uint64_t last_user_fault_addr;
+    uint64_t last_user_fault_rip;
 };
 
 void thread_init_subsystem(void);
