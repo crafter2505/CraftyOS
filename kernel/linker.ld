@@ -35,6 +35,11 @@ SECTIONS
         _user_program_end = .;
     }
 
+    .user_fault_program ALIGN(4096) : AT(ADDR(.user_fault_program) - KERNEL_VIRT_BASE + KERNEL_PHYS_BASE)
+    {
+        *(.user_fault_program)
+    }
+
     .user_program_file ALIGN(4096) : AT(ADDR(.user_program_file) - KERNEL_VIRT_BASE + KERNEL_PHYS_BASE)
     {
         _user_file_program_start = .;
@@ -54,6 +59,13 @@ SECTIONS
         _user_fork_exec_start = .;
         *(.user_fork_exec)
         _user_fork_exec_end = .;
+    }
+
+    .user_vma_program ALIGN(4096) : AT(ADDR(.user_vma_program) - KERNEL_VIRT_BASE + KERNEL_PHYS_BASE)
+    {
+        _user_vma_program_start = .;
+        *(.user_vma_program)
+        _user_vma_program_end = .;
     }
 
     kernel_end = .;

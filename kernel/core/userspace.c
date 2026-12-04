@@ -10,6 +10,15 @@
 
 extern uint8_t _user_program_start[];
 extern uint8_t _user_program_end[];
+extern uint8_t _user_vma_program_start[];
+extern uint8_t _user_vma_program_end[];
+
+int userspace_run_vma_program(void) {
+    return userspace_run_program(
+        _user_vma_program_start,
+        (uint64_t)(_user_vma_program_end - _user_vma_program_start)
+    );
+}
 
 int userspace_run_program(const void *prog_start, uint64_t prog_size) {
     struct process *proc = process_current();

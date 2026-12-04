@@ -28,6 +28,7 @@ void test_file_syscalls(void);
 void test_wait(void);
 void test_vfs_setattr(void);
 void test_vma(void);
+void test_ring3_vma_syscalls(void);
 
 void run_all_tests(void);
 

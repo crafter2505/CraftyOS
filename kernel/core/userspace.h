@@ -11,6 +11,7 @@
 int enter_userspace(struct thread *self, uint64_t entry, uint64_t user_stack_top);
 void userspace_exit_to_kernel(void) __attribute__((noreturn));
 int userspace_run_program(const void *prog_start, uint64_t prog_size);
+int userspace_run_vma_program(void);
 int userspace_run_embedded(void);
 
 #endif

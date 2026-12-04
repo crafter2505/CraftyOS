@@ -30,6 +30,7 @@ void run_all_tests(void) {
     test_fat32();
     test_file_syscalls();
     test_wait();
+    test_ring3_vma_syscalls();
 
     terminal_set_color(VGA_LIGHT_CYAN, VGA_BLACK);
     kprintf("\n=== all tests completed ===\n\n");

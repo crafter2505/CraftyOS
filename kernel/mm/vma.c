@@ -35,10 +35,12 @@ static int range_overlaps_vma(struct process *process, uint64_t start, uint64_t 
 }
 
 int vma_register_region(struct process *process, uint64_t start, uint64_t length, uint32_t prot, uint32_t kind) {
-    if (!process || length == 0) return -1;
+    if (!process || !process->pml4_phys || length == 0) return -1;
     if ((start & (VMM_PAGE_SIZE - 1)) != 0) return -1;
     if ((length & (VMM_PAGE_SIZE - 1)) != 0) return -1;
     if (start >= USER_SPACE_MAX || length > USER_SPACE_MAX - start) return -1;
+    if (prot & ~(PROT_READ | PROT_WRITE | PROT_EXEC)) return -1;
+    if ((prot & (PROT_WRITE | PROT_EXEC)) == (PROT_WRITE | PROT_EXEC)) return -1;
     if (kind != VMA_ELF && kind != VMA_STACK) return -1;
 
     uint64_t end = start + length;
@@ -59,34 +61,51 @@ int vma_register_region(struct process *process, uint64_t start, uint64_t length
     return 0;
 }
 
-static int find_gap(struct process *process, uint64_t length, uint64_t *start_out) {
-    uint64_t candidate = VMA_MMAP_BASE;
+static int find_free_range(uint64_t candidate, uint64_t limit,
+                           uint64_t length, uint64_t *start_out) {
+    while (candidate <= limit &&
+           length <= limit - candidate) {
+        uint64_t end = candidate + length;
+        uint64_t conflict = candidate;
 
-    for (struct vm_area *area = process->vmas; area; area = area->next) {
-        if (area->end <= candidate) continue;
+        while (conflict < end &&
+               vmm_translate(conflict) == 0) {
+            conflict += VMM_PAGE_SIZE;
+        }
 
-        if (candidate <= VMA_MMAP_LIMIT &&
-            length <= VMA_MMAP_LIMIT - candidate &&
-            candidate + length <= area->start &&
-            range_is_free(candidate, candidate + length)) {
+        if (conflict == end) {
             *start_out = candidate;
             return 0;
         }
 
-        if (area->end > candidate) candidate = area->end;
+        candidate = conflict + VMM_PAGE_SIZE;
+    }
+
+    return -1;
+}
+
+static int find_gap(struct process *process, uint64_t length, uint64_t *start_out) {
+    uint64_t candidate = VMA_MMAP_BASE;
+
+    for (struct vm_area *area = process->vmas;
+         area;
+         area = area->next) {
+
+        if (area->end <= candidate) {
+            continue;
+        }
+        if (area->start > candidate &&
+            find_free_range(candidate, area->start, length, start_out) == 0) {
+            return 0;
+        }
+        if (area->end > candidate) {
+            candidate = area->end;
+        }
+
         candidate = (candidate + VMM_PAGE_SIZE - 1) &
                     ~((uint64_t)VMM_PAGE_SIZE - 1);
     }
-
-    if (candidate > VMA_MMAP_LIMIT ||
-        length > VMA_MMAP_LIMIT - candidate) {
-        return -1;
-    }
-
-    if (!range_is_free(candidate, candidate + length)) return -1;
-
-    *start_out = candidate;
-    return 0;
+    return find_free_range(candidate, VMA_MMAP_LIMIT, length, start_out);
 }
 
 static uint64_t page_flags_from_prot(uint32_t prot) {
@@ -109,7 +128,7 @@ static void clear_mapped_pages(uint64_t start, uint64_t end) {
 }
 
 int vma_mmap(struct process *process, uint64_t hint, uint64_t length, uint32_t prot, uint32_t flags, uint64_t *mapped_addr) {
-    if (!process || !mapped_addr) return -1;
+    if (!process || !process->pml4_phys || !mapped_addr) return -1;
     if (flags != (MAP_PRIVATE | MAP_ANONYMOUS)) return -1;
     if (prot == PROT_NONE || (prot & ~(PROT_READ | PROT_WRITE | PROT_EXEC))) return -1;
     if ((prot & (PROT_WRITE | PROT_EXEC)) == (PROT_WRITE | PROT_EXEC)) return -1;
@@ -182,7 +201,7 @@ int vma_mmap(struct process *process, uint64_t hint, uint64_t length, uint32_t p
 }
 
 int vma_munmap(struct process *process, uint64_t addr, uint64_t length) {
-    if (!process || length == 0) return -1;
+    if (!process || !process->pml4_phys || length == 0) return -1;
     if ((addr & (VMM_PAGE_SIZE - 1)) != 0) return -1;
     if (addr >= USER_SPACE_MAX) return -1;
 
@@ -252,7 +271,8 @@ int vma_munmap(struct process *process, uint64_t addr, uint64_t length) {
 }
 
 int vma_clone_all(struct process *parent, struct process *child) {
-    if (!parent || !child) return -1;
+    if (!parent || !parent->pml4_phys ||
+        !child || !child->pml4_phys) return -1;
 
     uint64_t saved_pml4 = vmm_get_current_pml4();
     struct vm_area **tail = &child->vmas;

@@ -1,6 +1,7 @@
 #include "vga.h"
+#include "address_space.h"
 
-#define VGA_MEMORY   ((volatile unsigned short *)0xB8000)
+#define VGA_MEMORY   ((volatile unsigned short *)(DIRECT_MAP_BASE + 0xB8000ULL))
 
 #define VGA_CTRL_REG     0x3D4
 #define VGA_DATA_REG     0x3D5

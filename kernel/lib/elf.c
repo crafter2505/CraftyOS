@@ -27,6 +27,8 @@ static int validate_ehdr(const Elf64_Ehdr *h) {
 
 static int validate_phdr(const Elf64_Phdr *ph, uint64_t file_size) {
     if (ph->p_memsz < ph->p_filesz)                     return -1;
+    if ((ph->p_flags & (ELF_PF_W | ELF_PF_X)) ==
+        (ELF_PF_W | ELF_PF_X))                           return -1;
     if (ph->p_offset + ph->p_filesz < ph->p_offset)     return -1;
     if (ph->p_offset + ph->p_filesz > file_size)        return -1;
     if (ph->p_vaddr < USER_CODE_BASE)                   return -1;

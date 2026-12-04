@@ -1,6 +1,6 @@
 BITS 64
 
-section .user_program
+section .user_fault_program
 global _user_fault_program_start
 global _user_fault_program_end
 

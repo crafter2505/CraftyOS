@@ -3,8 +3,202 @@
 #include "pmm.h"
 #include "kprintf.h"
 
+static void test_vmm_page_table_reclamation(void) {
+    kprintf("\n=== VMM page-table reclamation test ===\n");
+
+    // PML4 index 128: a separate lower-half region.
+    // Expected to have no existing page-table hierarchy.
+    const uint64_t base = 0x0000400000000000ULL;
+    const int cycles = 16;
+
+    if (vmm_translate(base) != 0 ||
+        vmm_translate(base + VMM_PAGE_SIZE) != 0) {
+        kprintf("  FAIL: test virtual region is already occupied\n");
+        return;
+    }
+
+    /*
+     * Test 1: Repeated single-page allocation and reclamation.
+     *
+     * One data page + three intermediate page-table pages
+     * should be allocated.
+     */
+    for (int i = 0; i < cycles; i++) {
+        uint64_t before = pmm_get_free_pages();
+
+        void *page = pmm_alloc_page();
+        if (!page) {
+            kprintf("  FAIL: data-page allocation at cycle %d\n", (long)i);
+            return;
+        }
+
+        uint64_t phys = (uint64_t)page;
+
+        if (vmm_map(base, phys, VMM_KERNEL_RW) != 0) {
+            pmm_free_page(page);
+            kprintf("  FAIL: mapping at cycle %d\n", (long)i);
+            return;
+        }
+
+        uint64_t after_map = pmm_get_free_pages();
+
+        if (vmm_translate(base) != phys) {
+            vmm_unmap(base);
+            pmm_free_page(page);
+            kprintf("  FAIL: translation at cycle %d\n", (long)i);
+            return;
+        }
+
+        // A fresh hierarchy should consume:
+        // 1 data page + 3 page-table pages.
+        if (before - after_map != 4) {
+            vmm_unmap(base);
+            pmm_free_page(page);
+            kprintf("  FAIL: unexpected allocation count at cycle %d"
+                    " (before=%d after=%d)\n",
+                    (long)i, (long)before, (long)after_map);
+            return;
+        }
+
+        vmm_unmap(base);
+
+        uint64_t after_unmap = pmm_get_free_pages();
+
+        if (vmm_translate(base) != 0) {
+            pmm_free_page(page);
+            kprintf("  FAIL: mapping survived unmap at cycle %d\n",
+                    (long)i);
+            return;
+        }
+
+        // Three intermediate tables should be reclaimed.
+        // The physical data page is still allocated.
+        if (after_unmap != before - 1) {
+            pmm_free_page(page);
+            kprintf("  FAIL: page-table reclamation at cycle %d"
+                    " (expected=%d actual=%d)\n",
+                    (long)i, (long)(before - 1), (long)after_unmap);
+            return;
+        }
+
+        pmm_free_page(page);
+
+        if (pmm_get_free_pages() != before) {
+            kprintf("  FAIL: memory leak after cycle %d\n", (long)i);
+            return;
+        }
+    }
+
+    kprintf("  PASS: all three page-table levels reclaimed"
+            " across %d cycles\n", (long)cycles);
+
+    /*
+     * Test 2: Two mappings sharing the same PT.
+     *
+     * Removing one page must not reclaim the PT while
+     * the neighboring mapping still exists.
+     */
+    uint64_t before = pmm_get_free_pages();
+
+    void *page1 = pmm_alloc_page();
+    void *page2 = pmm_alloc_page();
+
+    if (!page1 || !page2) {
+        if (page1) pmm_free_page(page1);
+        if (page2) pmm_free_page(page2);
+
+        kprintf("  FAIL: shared-table physical allocation\n");
+        return;
+    }
+
+    uint64_t phys1 = (uint64_t)page1;
+    uint64_t phys2 = (uint64_t)page2;
+
+    if (vmm_map(base, phys1, VMM_KERNEL_RW) != 0 ||
+        vmm_map(base + VMM_PAGE_SIZE, phys2, VMM_KERNEL_RW) != 0) {
+
+        vmm_unmap(base);
+        vmm_unmap(base + VMM_PAGE_SIZE);
+
+        pmm_free_page(page1);
+        pmm_free_page(page2);
+
+        kprintf("  FAIL: shared-table mapping setup\n");
+        return;
+    }
+
+    uint64_t after_both_mapped = pmm_get_free_pages();
+
+    if (vmm_translate(base) != phys1 ||
+        vmm_translate(base + VMM_PAGE_SIZE) != phys2) {
+
+        vmm_unmap(base);
+        vmm_unmap(base + VMM_PAGE_SIZE);
+
+        pmm_free_page(page1);
+        pmm_free_page(page2);
+
+        kprintf("  FAIL: shared-table initial translations\n");
+        return;
+    }
+
+    vmm_unmap(base);
+
+    uint64_t after_first_unmap = pmm_get_free_pages();
+
+    if (vmm_translate(base) != 0 ||
+        vmm_translate(base + VMM_PAGE_SIZE) != phys2 ||
+        after_first_unmap != after_both_mapped) {
+
+        vmm_unmap(base + VMM_PAGE_SIZE);
+
+        pmm_free_page(page1);
+        pmm_free_page(page2);
+
+        kprintf("  FAIL: reclaimed a page table still in use\n");
+        return;
+    }
+
+    kprintf("  PASS: preserved shared page tables\n");
+
+    vmm_unmap(base + VMM_PAGE_SIZE);
+
+    uint64_t after_second_unmap = pmm_get_free_pages();
+
+    if (vmm_translate(base + VMM_PAGE_SIZE) != 0 ||
+        after_second_unmap != before - 2) {
+
+        pmm_free_page(page1);
+        pmm_free_page(page2);
+
+        kprintf("  FAIL: final shared page-table reclamation\n");
+        return;
+    }
+
+    pmm_free_page(page1);
+    pmm_free_page(page2);
+
+    if (pmm_get_free_pages() != before) {
+        kprintf("  FAIL: shared-table cleanup leaked memory\n");
+        return;
+    }
+
+    kprintf("  PASS: reclaimed shared hierarchy after final unmap\n");
+    kprintf("=== VMM page-table reclamation test done ===\n");
+}
+
 void test_vmm(void) {
     kprintf("\nVMM Test:\n");
+
+    const uint64_t noncanonical_virt = 0x0000800000200000ULL;
+    uint64_t free_before = pmm_get_free_pages();
+    if (vmm_map(noncanonical_virt, 0x200000, VMM_KERNEL_RW) == 0 ||
+        vmm_translate(noncanonical_virt) != 0 ||
+        pmm_get_free_pages() != free_before) {
+        kprintf("  [0] FAIL: non-canonical address was not rejected\n");
+        return;
+    }
+    kprintf("  [0] PASS: non-canonical address rejected\n");
 
     uint64_t test_virt = 0xDEADB000ULL;
     uint64_t phys1 = (uint64_t)pmm_alloc_page();
@@ -76,5 +270,6 @@ void test_vmm(void) {
         kprintf("  [4] FAIL: 0xBAD000000 -> 0x%x\n", unmapped);
     }
 
+    test_vmm_page_table_reclamation();
     kprintf("VMM test complete.\n");
 }

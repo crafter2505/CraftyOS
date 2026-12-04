@@ -40,7 +40,7 @@ static void print_ok(const char *msg) {
     kprintf("%s\n", msg);
 }
 
-void _start(struct boot_info *boot_info) {
+void kernel_main(struct boot_info *boot_info) {
     __asm__ volatile ("cli" : : : "memory");
     percpu_gdt_init();
     serial_init();
